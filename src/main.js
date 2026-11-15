@@ -1,0 +1,717 @@
+
+import '@fontsource-variable/manrope';
+import './style.css';
+import { countryCatalog, getCountry, searchCities, searchPlaces, createDemoState, createEmptyState } from './data.js';
+import { icon } from './icons.js';
+import { mountTrips } from './trips.js';
+
+const root = document.querySelector('#app');
+const ITEM = 'vmeste-atlas';
+const DAY = 86400000;
+const labels = { visited: 'Побывали', wish: 'Хотим', planned: 'В планах' };
+const placeLabels = { me: 'Я', her: 'Партнёр', both: 'Вместе' };
+const nav = [
+  ['atlas', 'globe', 'Глобус'], ['trips', 'route', 'Маршруты'], ['wish', 'heart', 'Карта желаний'],
+  ['memories', 'book', 'Воспоминания'], ['achievements', 'trophy', 'Достижения']
+];
+
+const escape = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[char]);
+const dateValue = (value) => value ? new Date(`${value}T00:00:00Z`).getTime() : NaN;
+const today = () => dateValue(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }));
+const daysUntil = value => Math.max(0, Math.ceil((dateValue(value) - today()) / DAY));
+const daysTogether = value => Math.max(0, Math.floor((today() - dateValue(value)) / DAY));
+const formatDate = (value, options = { day: 'numeric', month: 'short' }) => Number.isFinite(dateValue(value)) ? new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', ...options }).format(dateValue(value)) : 'Без даты';
+const formatMoney = (value, currency = 'RUB') => new Intl.NumberFormat('ru-RU', { style: 'currency', currency, maximumFractionDigits: 0 }).format(Number(value) || 0);
+const dayWord = (n) => n % 100 >= 11 && n % 100 <= 14 ? 'дней' : n % 10 === 1 ? 'день' : n % 10 >= 2 && n % 10 <= 4 ? 'дня' : 'дней';
+const countryWord = (n) => n % 100 >= 11 && n % 100 <= 14 ? 'стран' : n % 10 === 1 ? 'страна' : n % 10 >= 2 && n % 10 <= 4 ? 'страны' : 'стран';
+const roundButton = (name, text, action, extra = '') => `<button type="button" class="icon-btn ${extra}" data-action="${action}" title="${text}" aria-label="${text}">${icon(name, 18)}</button>`;
+const safePhoto = (value = '') => /^(\/images\/[\w./-]+|https?:\/\/[^\s]+|data:image\/(?:jpeg|png|webp|gif);base64,[a-z\d+/=]+)$/i.test(value) ? escape(value) : '';
+const readRequest = (request) => new Promise((resolve, reject) => {
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+let database;
+try {
+  const request = indexedDB.open(ITEM, 1);
+  request.onupgradeneeded = () => request.result.createObjectStore('atlas');
+  database = await readRequest(request);
+} catch {}
+let state = createDemoState();
+try {
+  const saved = database ? await readRequest(database.transaction('atlas').objectStore('atlas').get('state')) : JSON.parse(localStorage.getItem(ITEM) ?? 'null');
+  if (saved) state = saved;
+} catch {}
+let filter = 'all';
+let mood = state.mood || 'night';
+let globe;
+let foundCity;
+let toastTimer;
+let audio;
+let lastFocus;
+const prefersReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+function save() {
+  try {
+    if (database) {
+      const transaction = database.transaction('atlas', 'readwrite');
+      transaction.onabort = () => notify('Не удалось сохранить данные. Скачайте резервную копию в настройках.');
+      transaction.objectStore('atlas').put(state, 'state');
+    } else {
+      localStorage.setItem(ITEM, JSON.stringify(state));
+    }
+  } catch {
+    notify('Не удалось сохранить данные. Скачайте резервную копию в настройках.');
+  }
+}
+
+function update(mutator) {
+  const before = new Set(achievements().filter(item => item.done).map(item => item.id));
+  mutator(state);
+  save();
+  render();
+  const newBadge = achievements().find(item => item.done && !before.has(item.id));
+  if (newBadge) setTimeout(() => notify(`Достижение открыто · ${newBadge.title}`, 'trophy'), 350);
+  return state;
+}
+function notify(message, glyph = 'check') {
+  const toast = root.querySelector('#toast');
+  if (!toast) return;
+  clearTimeout(toastTimer);
+  toast.innerHTML = `${icon(glyph, 19)}<span>${escape(message)}</span>`;
+  toast.classList.add('shown');
+  toastTimer = setTimeout(() => toast.classList.remove('shown'), 3300);
+}
+function navItem([id, glyph, text]) {
+  return `<button type="button" class="nav-item ${id === 'atlas' ? 'selected' : ''}" data-action="${id}" aria-label="${text}" ${id === 'atlas' ? 'aria-current="page"' : ''}>${icon(glyph, 19)}<span>${text}</span></button>`;
+}
+
+root.innerHTML = `
+  <div class="app-shell">
+    <button class="mobile-scrim" data-action="menu" aria-label="Закрыть меню"></button>
+    <aside class="sidebar" id="sidebar">
+      <button type="button" class="brand" data-action="atlas" aria-label="Вместе, главная">
+        <span class="brand-mark">${icon('orbit', 27)}</span><span><strong>Вместе<span>.</span></strong><small>АТЛАС НА ДВОИХ</small></span>
+      </button>
+      <div class="sidebar-main">
+        <div class="nav-label">ПУТЕШЕСТВИЯ</div>
+        <nav class="nav" aria-label="Разделы атласа">${nav.map(navItem).join('')}</nav>
+      </div>
+      <div class="sidebar-bottom">
+        ${navItem(['settings', 'settings', 'Настройки'])}
+        <button type="button" class="profile-card" data-action="settings" id="profile-card"></button>
+      </div>
+    </aside>
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-location">
+          ${roundButton('menu', 'Открыть меню', 'menu', 'mobile-menu')}
+          <span class="breadcrumb">Личный атлас <span></span> <strong>Обзор</strong></span>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" class="search-trigger" aria-label="Найти страну или город" data-action="search">${icon('search', 17)} <span>Найти страну или город</span><kbd>Ctrl K</kbd></button>
+          ${roundButton('moon', 'Сменить освещение глобуса', 'mood', 'mood-btn')}
+        </div>
+      </header>
+      <main class="dashboard">
+        <section class="heading">
+          <div><div class="eyebrow"><i></i> НАШИ ПУТЕШЕСТВИЯ</div><h1>Наш мир<span>.</span></h1><p>Места, где мы были и где ещё побываем.</p></div>
+          <button type="button" class="btn btn-primary mark-button" data-action="mark">${icon('plus', 20)} Отметить страну</button>
+        </section>
+        <div class="hero-grid">
+          <section id="map-panel" class="map-panel" aria-labelledby="map-heading">
+            <div class="globe-host" id="globe-host" aria-label="Интерактивный глобус"></div>
+            <div class="map-header">
+              <div class="map-title"><span class="map-icon">${icon('globe', 19)}</span><div><h2 id="map-heading">Глобус путешествий</h2><p>Страны и маршруты</p></div></div>
+              <div id="filters" class="map-filters" aria-label="Слои глобуса"></div>
+            </div>
+            <div class="map-controls" aria-label="Управление глобусом">
+              ${roundButton('plus', 'Приблизить глобус', 'zoom-in')}
+              ${roundButton('minus', 'Отдалить глобус', 'zoom-out')}
+              ${roundButton('locate', 'Вернуться к исходному виду', 'reset-globe')}
+              <span class="map-control-divider"></span>
+              ${roundButton('dice', 'Случайная страна', 'random')}
+            </div>
+            <div class="map-footer">
+              <div id="map-legend" class="map-legend"></div>
+              <p class="map-help">Перетащите глобус, чтобы вращать</p>
+            </div>
+          </section>
+          <section class="trip-panel" id="upcoming" aria-label="Следующая поездка"></section>
+        </div>
+        <section class="stats-grid" id="stats" aria-label="Статистика путешествий"></section>
+        <section class="lower-section" aria-labelledby="recent-title">
+          <div class="section-head"><div><h2 id="recent-title">Наши маршруты</h2><p>Будущие поездки и уже пройденные дороги.</p></div><button class="btn btn-secondary" data-action="trips">Все маршруты ${icon('arrow', 17)}</button></div>
+          <div class="recent-trips" id="recent-trips"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <dialog class="dialog" id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="backup-file" accept="application/json,.json" hidden>
+`;
+
+const dialog = root.querySelector('#dialog');
+const globeHost = root.querySelector('#globe-host');
+function section(name) {
+  for (const button of root.querySelectorAll('.nav-item')) {
+    const selected = name === button.dataset.action;
+    button.classList.toggle('selected', selected);
+    if (selected) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+}
+
+function openDialog({ title, body, wide, onMount }) {
+  if (!dialog.open) lastFocus = document.activeElement;
+  dialog.className = `dialog ${wide ? 'dialog-wide' : ''}`;
+  dialog.innerHTML = `<header class="dialog-header"><h2 id="dialog-title">${escape(title)}</h2>${roundButton('close', 'Закрыть', 'close-dialog')}</header><div class="dialog-body">${body}</div>`;
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  const content = dialog.querySelector('.dialog-body');
+  onMount?.(content);
+  return content;
+}
+function closeDialog() {
+  if (dialog.open) dialog.close();
+}
+dialog.addEventListener('close', () => { section('atlas'); lastFocus?.focus?.({ preventScroll: true }); });
+dialog.addEventListener('pointerdown', (event) => {
+  if (event.target !== dialog) return;
+  const bounds = dialog.getBoundingClientRect();
+  if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeDialog();
+});
+
+function activeTrip() {
+  return state.tours.find(tour => tour.id === state.activeTourId)
+    ?? [...state.tours].filter(tour => tour.status === 'planned').sort((a, b) => (a.startDate || '9999').localeCompare(b.startDate || '9999'))[0]
+    ?? state.tours[0];
+}
+function routeFor(tour) {
+  const groups = [];
+  for (const stop of tour?.stops ?? []) {
+    if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) continue;
+    const last = groups.at(-1);
+    if (last?.lat === stop.lat && last?.lng === stop.lng) {
+      last.lastDay = stop.day;
+      last.visited ||= stop.visited;
+    } else groups.push({ ...stop, tripId: tour.id, lastDay: stop.day, photo: stop.photos?.[0]?.src || tour.cover });
+  }
+  return groups.map((point, index) => ({ ...point, index: index + 1, number: index + 1, label: point.name }));
+}
+function selectTour(id) {
+  if (state.activeTourId === id) return;
+  foundCity = null;
+  update(current => { current.activeTourId = id; });
+  const first = routeFor(activeTrip())[0];
+  if (first) globe?.focus(first.lat, first.lng);
+}
+function focusPoint(point) {
+  if (!Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return;
+  globe?.focus(point.lat, point.lng);
+  root.querySelector('#map-panel').scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion.matches ? 'instant' : 'smooth' });
+}
+function pointDialog(point) {
+  const trip = state.tours.find(item => item.id === point.tripId);
+  const country = getCountry(point.code || point.country);
+  const cover = safePhoto(point.photo);
+  openDialog({ title: point.name, body: `
+    ${cover ? `<img class="point-photo" src="${cover}" alt="${escape(point.name)}">` : ''}
+    <p class="dialog-intro">${escape(country?.name || '')} ${point.day ? '· День ' + point.day : ''}</p>
+    ${point.description ? `<p>${escape(point.description)}</p>` : ''}
+    <div class="dialog-actions">
+      ${country ? `<button class="btn btn-secondary" data-country="${country.code}">${icon('mapPin', 17)} Страна</button>` : ''}
+      ${trip ? `<button class="btn btn-primary" data-trip-id="${escape(trip.id)}">Открыть маршрут ${icon('arrow', 17)}</button>` : ''}
+    </div>` });
+}
+const trips = mountTrips(root, {
+  getState: () => state, update, openDialog, closeDialog, focusPoint, selectTour, notify, escape,
+  formatDate, formatMoney, citySearch: searchCities
+});
+
+function avatar(name, person, size = '') {
+  return `<span class="avatar avatar-${person} ${size}" title="${escape(name)}">${escape(name.trim().slice(0, 1).toUpperCase() || '•')}</span>`;
+}
+function visited() {
+  return Object.values(state.countries).filter(item => item.status === 'visited');
+}
+function tripPanel(tour) {
+  if (!tour) return `<div class="trip-panel-header"><span>${icon('plane', 17)} СЛЕДУЮЩАЯ ПОЕЗДКА</span></div><div class="empty-trip"><span class="empty-icon">${icon('route', 26)}</span><h2>Куда едем?</h2><p>Добавьте города и даты, чтобы увидеть маршрут на глобусе.</p><button type="button" class="btn btn-primary" data-action="new-trip">${icon('plus', 18)} Создать маршрут</button></div>`;
+  const points = routeFor(tour);
+  const cover = safePhoto(tour.cover);
+  const length = tour.startDate && tour.endDate ? Math.max(1, Math.round((dateValue(tour.endDate) - dateValue(tour.startDate)) / DAY) + 1) : 0;
+  const country = getCountry(points[0]?.code || points[0]?.country);
+  const countdown = daysUntil(tour.startDate);
+  const title = tour.status === 'planned' ? 'СЛЕДУЮЩАЯ ПОЕЗДКА' : 'ВЫБРАННЫЙ МАРШРУТ';
+  const status = { planned: 'Запланировано', completed: 'Пройдено', dream: 'Мечта' }[tour.status];
+  return `
+    <div class="trip-panel-header"><span>${icon('plane', 17)} ${title}</span>${roundButton('chevron', 'Все маршруты', 'trips')}</div>
+    <button type="button" class="trip-cover" data-trip-id="${escape(tour.id)}">
+      ${cover ? `<img src="${cover}" alt="">` : ''}
+      <span class="trip-shade"></span><span class="status-pill ${escape(tour.status)}"><i></i>${status}</span>
+      <span class="trip-cover-text"><span>${country ? escape(country.flag + '  ' + country.name) : ''}</span><strong>${escape(tour.title)}</strong></span>
+    </button>
+    <div class="trip-meta">
+      <span>${icon('calendar', 16)} ${formatDate(tour.startDate)}${tour.endDate ? ' – ' + formatDate(tour.endDate) : ''}</span>
+      ${length ? `<span class="meta-dot"></span><span>${length} ${dayWord(length)}</span>` : ''}
+    </div>
+    ${points.length ? `<div class="trip-stops">${points.slice(0, 3).map((point, idx) => `
+      <button type="button" class="trip-stop" title="Показать на глобусе" data-stop="${idx}"><span class="stop-dot ${point.visited ? 'visited' : ''}"></span><strong>${escape(point.name)}</strong><small>${point.day === point.lastDay ? 'День ' + point.day : 'Дни ' + point.day + '–' + point.lastDay}</small></button>
+    `).join('')}${points.length > 3 ? `<span class="more-stops">Ещё ${points.length - 3}</span>` : ''}</div>` : ''}
+    <button type="button" class="btn trip-open" data-trip-id="${escape(tour.id)}">Открыть маршрут ${icon('arrow', 17)}</button>
+    ${tour.status === 'planned' && countdown > 0 ? `<p class="trip-count"><span>До поездки</span><b>${countdown} <small>${dayWord(countdown)}</small></b></p>` : ''}
+  `;
+}
+function statsCard(glyph, label, value, next, variant, extra = '') {
+  return `<article class="stat-card ${variant}"><div class="stat-top"><span class="stat-icon">${icon(glyph, 19)}</span><span>${label}</span></div><div class="stat-value">${value}</div><div class="stat-detail">${next}</div>${extra}</article>`;
+}
+function render() {
+  const { profile } = state;
+  root.style.setProperty('--me-color', profile.meColor || '#77dbce');
+  root.style.setProperty('--her-color', profile.herColor || '#ff987c');
+  root.querySelector('#profile-card').innerHTML = `<div class="avatar-stack">${avatar(profile.me, 'me')}${avatar(profile.her, 'her')}</div><div><strong>${escape(profile.me)} и ${escape(profile.her)}</strong><small>${profile.since ? `${daysTogether(profile.since)} ${dayWord(daysTogether(profile.since))} вместе` : 'Ваш атлас'}</small></div>${icon('chevron', 14)}`;
+  const filterLabels = [['all', 'Все'], ['both', 'Вместе'], ['me', profile.me], ['her', profile.her], ['wish', 'Хотим'], ['planned', 'План']];
+  root.querySelector('#filters').innerHTML = filterLabels.map(([key, label]) => `<button type="button" data-filter="${key}" aria-pressed="${filter === key}" class="${filter === key ? 'active' : ''}">${escape(label)}</button>`).join('');
+  root.querySelector('#map-legend').innerHTML = `<button data-filter="both"><i class="both-dot"></i>Вместе</button><button data-filter="me"><i class="me-dot"></i>${escape(profile.me)}</button><button data-filter="her"><i class="her-dot"></i>${escape(profile.her)}</button><button data-filter="wish"><i class="wish-dot"></i>Хотим</button><button data-filter="planned"><i class="planned-dot"></i>В плане</button>`;
+  root.querySelector('.mood-btn').innerHTML = icon(mood === 'night' ? 'moon' : 'sun', 18);
+  root.querySelector('.mood-btn').setAttribute('aria-pressed', String(mood === 'day'));
+  const tour = activeTrip();
+  const countries = visited();
+  const jointly = countries.filter(item => item.who === 'both').length;
+  const me = countries.filter(item => item.who !== 'her').length;
+  const her = countries.filter(item => item.who !== 'me').length;
+  const percent = +(100 * countries.length / countryCatalog.length).toFixed(1);
+  root.querySelector('#upcoming').innerHTML = tripPanel(tour);
+  root.querySelector('#stats').innerHTML = [
+    statsCard('heart', 'Вместе посетили', `${jointly} <small>${countryWord(jointly)}</small>`, 'Совместные путешествия', 'stat-coral'),
+    statsCard('users', 'Личный счёт', `<span class="me-value">${me}</span><span class="stat-slash">/</span><span class="her-value">${her}</span>`, `${avatar(profile.me, 'me', 'small')} ${escape(profile.me)} <span class="detail-divider"></span> ${avatar(profile.her, 'her', 'small')} ${escape(profile.her)}`, 'stat-teal'),
+    statsCard('globe', 'Открыто мира', `${percent.toLocaleString('ru-RU')}<small>%</small>`, `${countries.length} из ${countryCatalog.length} стран и территорий`, 'stat-purple', `<div class="stat-progress"><span style="width:${percent}%"></span></div>`)
+  ].join('');
+  root.querySelector('#recent-trips').innerHTML = state.tours.length ? state.tours.slice(0, 3).map(trips.card).join('') : `<button type="button" class="add-trip-card" data-action="new-trip">${icon('plus', 22)} Добавить первый маршрут</button>`;
+  if (globe) {
+    const route = routeFor(tour);
+    const points = Object.values(state.countries).flatMap(record => (record.memories ?? []).filter(memory => Number.isFinite(memory.lat) && Number.isFinite(memory.lng)).map(memory => ({ ...memory, name: memory.city || memory.title, photo: memory.photos?.[0]?.src, visited: true })));
+    const attractions = (tour?.stops ?? []).flatMap(stop => (stop.attractions ?? []).filter(item => item.visited && Number.isFinite(item.lat) && Number.isFinite(item.lng)).map(item => ({ ...item, tripId: tour.id, code: stop.code, day: stop.day, photo: stop.photos?.[0]?.src })));
+    globe.setData({ countries: state.countries, points: [...points, ...attractions, ...(foundCity ? [foundCity] : [])], route, filter, colors: { me: profile.meColor, her: profile.herColor } });
+    globe.setMood?.(mood);
+  }
+}
+
+
+function placeRows(items) {
+  if (!items.length) return '<p class="blank-note">Совпадений нет. Попробуйте другое название.</p>';
+  return items.map(item => `
+    <button type="button" class="place-row" data-place="${escape(item.kind === 'city' ? item.id : item.code)}" data-kind="${item.kind}" draggable="${item.kind !== 'city'}">
+      <span class="place-flag">${item.kind === 'city' ? icon('mapPin', 20) : item.flag}</span>
+      <span><b>${escape(item.name)}</b><small>${item.kind === 'city' ? escape(getCountry(item.country)?.name || '') : 'Страна или территория'}</small></span>${icon('chevron', 17)}
+    </button>`).join('');
+}
+
+function searchDialog(mark = false) {
+  const resultsFor = (query) => (mark ? searchPlaces(query).filter(item => item.kind === 'country') : searchPlaces(query)).slice(0, 18);
+  openDialog({ title: mark ? 'Отметить страну' : 'Поиск по атласу',
+    body: `<label class="dialog-search">${icon('search', 20)}<input type="search" placeholder="Например, Турция или Тбилиси" aria-label="Название страны или города" autocomplete="off"></label><div class="place-results"></div>`,
+    onMount(content) {
+      const input = content.querySelector('input');
+      const results = content.querySelector('.place-results');
+      const paint = () => { results.innerHTML = placeRows(resultsFor(input.value.trim())); };
+      paint();
+      input.addEventListener('input', paint);
+      input.addEventListener('keydown', event => {
+        if (event.key === 'Enter') results.querySelector('button')?.click();
+      });
+      queueMicrotask(() => input.focus());
+    }
+  });
+}
+function countryDialog(countryInput) {
+  const country = getCountry(countryInput?.code || countryInput) || countryInput;
+  if (!country?.code) return;
+  const current = state.countries[country.code];
+  const photos = current?.memories ?? [];
+  const who = current?.who || 'both';
+  const status = current?.status || 'visited';
+  const options = Object.entries(labels).map(([value, name]) => `<label><input type="radio" name="status" value="${value}" ${value === status ? 'checked' : ''}><span>${name}</span></label>`).join('');
+  const names = [['both', 'Вместе'], ['me', state.profile.me], ['her', state.profile.her]];
+  openDialog({ title: `${country.flag || ''} ${country.name}`, body: `
+    <form id="country-form" class="stack-form">
+      <fieldset><legend>Статус страны</legend><div class="segmented">${options}</div></fieldset>
+      <fieldset><legend>Кто именно</legend><div class="segmented">${names.map(([value, name]) => `<label><input type="radio" name="who" value="${value}" ${value === who ? 'checked' : ''}><span>${escape(name)}</span></label>`).join('')}</div></fieldset>
+      <div class="dialog-actions left">
+        <button type="submit" class="btn btn-primary">${icon('check', 17)} Сохранить отметку</button>
+        ${current?.status ? `<button type="button" class="btn btn-quiet" data-unmark="${country.code}">Снять отметку</button>` : ''}
+      </div>
+    </form>
+    <div class="dialog-separator"></div>
+    <div class="inline-heading"><h3>Воспоминания</h3><button type="button" class="btn btn-secondary" data-new-memory="${country.code}">${icon('plus', 16)} Добавить</button></div>
+    ${photos.length ? photos.map(memory => memoryCard(memory, country)).join('') : '<p class="blank-note">Добавьте фото или короткую историю об этом месте.</p>'}`,
+    onMount(content) {
+      content.querySelector('form').addEventListener('submit', event => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        update(currentState => {
+          currentState.countries[country.code] = { ...currentState.countries[country.code], status: data.get('status'), who: data.get('who'), memories: photos };
+        });
+        chime();
+        notify('Отметка сохранена');
+        closeDialog();
+      });
+    }
+  });
+}
+function memoryCard(memory, country) {
+  const cover = safePhoto(memory.photos?.[0]?.src);
+  return `<article class="memory-card">
+    ${cover ? `<button class="memory-photo" data-memory-photos="${escape(memory.id)}" data-country-code="${country.code}" aria-label="Открыть фотографии"><img loading="lazy" alt="${escape(memory.photos[0].caption || memory.title)}" src="${cover}"></button>` : ''}
+    <div class="memory-copy">
+      <div class="memory-meta">${country.flag} ${escape(memory.city || country.name)} ${memory.date ? ' · ' + formatDate(memory.date, { dateStyle: 'long' }) : ''}</div>
+      <h3>${escape(memory.title)}</h3><p>${escape(memory.text || '')}</p>
+      ${memory.rating ? `<span class="memory-rating" aria-label="Оценка ${memory.rating} из 5">${'★'.repeat(Math.min(5, memory.rating))}</span>` : ''}
+      <button class="text-btn" data-edit-memory="${escape(memory.id)}" data-country-code="${country.code}">Изменить</button>
+    </div>
+  </article>`;
+}
+function memoriesDialog() {
+  const entries = Object.entries(state.countries).flatMap(([code, record]) => (record.memories ?? []).map(memory => [memory, getCountry(code)])).filter(([, country]) => country).sort(([first], [second]) => (second.date || '').localeCompare(first.date || ''));
+  openDialog({ title: 'Воспоминания', wide: true, body: `
+    <div class="inline-heading"><p class="dialog-intro">Фото и истории из поездок.</p><button type="button" class="btn btn-primary" data-action="mark">${icon('plus', 17)} Выбрать страну</button></div>
+    <div class="memory-grid">${entries.length ? entries.map(([memory, country]) => memoryCard(memory, country)).join('') : '<p class="blank-note">Здесь появятся ваши первые воспоминания.</p>'}</div>` });
+}
+async function imageToData(file) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const ratio = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+    canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.82);
+  } finally { bitmap.close(); }
+}
+function editMemory(code, id) {
+  const country = getCountry(code);
+  if (!country) return;
+  const old = state.countries[code]?.memories?.find(item => item.id === id);
+  let photos = [...(old?.photos ?? [])];
+  openDialog({ title: old ? 'Изменить воспоминание' : 'Новое воспоминание', body: `
+    <form class="stack-form">
+      <p class="dialog-intro">${country.flag} ${escape(country.name)}</p>
+      <label>Название<input name="title" required maxlength="100" value="${escape(old?.title || '')}"></label>
+      <div class="form-grid"><label>Город<input name="city" list="memory-cities" maxlength="90" value="${escape(old?.city || '')}"><datalist id="memory-cities"></datalist></label><label>Дата<input name="date" type="date" value="${escape(old?.date || '')}"></label></div>
+      <label>История<textarea name="text" rows="4" maxlength="3000">${escape(old?.text || '')}</textarea></label>
+      <label>Оценка<select name="rating"><option value="0">Без оценки</option>${[5,4,3,2,1].map(num => `<option value="${num}" ${num === old?.rating ? 'selected' : ''}>${'★'.repeat(num)}</option>`).join('')}</select></label>
+      <label class="file-box">${icon('image', 18)} Добавить фотографии<input name="photos" type="file" accept="image/*" multiple></label>
+      <div class="memory-previews"></div>
+      <div class="dialog-actions left"><button type="submit" class="btn btn-primary">Сохранить</button><button type="button" class="btn btn-secondary" data-country="${code}">Назад</button>${old ? '<button type="button" class="btn btn-quiet" data-remove-memory>Удалить</button>' : ''}</div>
+    </form>`, onMount(content) {
+      const form = content.querySelector('form');
+      const refreshPreviews = () => {
+        content.querySelector('.memory-previews').innerHTML = photos.map((photo, index) => `<div><img src="${safePhoto(photo.src)}" alt=""><label class="visually-hidden" for="caption-${index}">Подпись к фото ${index + 1}</label><input id="caption-${index}" data-caption="${index}" placeholder="Подпись" value="${escape(photo.caption || '')}"><button type="button" class="text-btn" data-remove-photo="${index}">Убрать</button></div>`).join('');
+      };
+      refreshPreviews();
+      form.elements.city.addEventListener('input', () => {
+        const cities = searchCities(form.elements.city.value).filter(item => item.country === code);
+        content.querySelector('datalist').innerHTML = cities.slice(0, 12).map(item => `<option value="${escape(item.name)}"></option>`).join('');
+      });
+      form.addEventListener('input', event => {
+        if (event.target.matches('[data-caption]')) photos[Number(event.target.dataset.caption)].caption = event.target.value;
+      });
+      form.addEventListener('click', event => {
+        const remove = event.target.closest('[data-remove-photo]');
+        if (!remove) return;
+        photos.splice(Number(remove.dataset.removePhoto), 1);
+        refreshPreviews();
+      });
+      form.elements.photos.addEventListener('change', async () => {
+        const submit = form.querySelector('[type="submit"]');
+        submit.disabled = true;
+        for (const file of form.elements.photos.files) {
+          try { photos.push({ src: await imageToData(file), caption: '' }); } catch { notify('Не удалось открыть файл ' + file.name); }
+        }
+        form.elements.photos.value = '';
+        submit.disabled = false;
+        refreshPreviews();
+      });
+      content.querySelector('[data-remove-memory]')?.addEventListener('click', () => {
+        update(data => { data.countries[code].memories = data.countries[code].memories.filter(memory => memory.id !== id); });
+        countryDialog(country);
+      });
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const data = new FormData(form);
+        const cityName = String(data.get('city')).trim();
+        const city = cityName && searchCities(cityName).find(item => item.country === code && item.name.toLowerCase() === cityName.toLowerCase());
+        const memory = { id: id || crypto.randomUUID(), title: String(data.get('title')).trim(), text: data.get('text'), date: data.get('date'), city: cityName, lat: city?.lat ?? country.lat, lng: city?.lng ?? country.lng, rating: +data.get('rating'), photos };
+        if (!memory.title) return;
+        update(current => {
+          const record = current.countries[code] ??= { status: 'visited', who: 'both', memories: [] };
+          record.memories = [...(record.memories ?? []).filter(item => item.id !== id), memory];
+        });
+        countryDialog(country);
+        notify('Воспоминание сохранено');
+      });
+    }
+  });
+}
+function wishDialog() {
+  const places = Object.entries(state.countries).filter(([, item]) => item.status === 'wish' || item.status === 'planned').map(([code, record]) => ({ ...getCountry(code), ...record })).filter(item => item.code);
+  openDialog({ title: 'Карта желаний', body: `
+    <p class="dialog-intro">Найдите страну и перетащите её в список желаний или нажмите на её название.</p>
+    <div class="wish-drop" id="wish-drop">${icon('heart', 22)}<span>Перетащите страну сюда</span></div>
+    <label class="dialog-search">${icon('search', 19)}<input type="search" placeholder="Найти страну" aria-label="Найти страну"></label><div class="place-results wish-search"></div>
+    <div class="dialog-separator"></div>
+    <div class="wish-list">${places.length ? places.map(item => `<button type="button" class="place-row" data-country="${item.code}"><span class="place-flag">${item.flag}</span><span><b>${escape(item.name)}</b><small>${labels[item.status]}</small></span>${icon('chevron', 17)}</button>`).join('') : '<p class="blank-note">Список желаний пуст.</p>'}</div>
+    <div class="dialog-actions"><button class="btn btn-secondary" data-action="show-wishes">${icon('globe', 18)} Показать на глобусе</button></div>`, onMount(content) {
+      const input = content.querySelector('input');
+      const search = content.querySelector('.wish-search');
+      input.addEventListener('input', () => {
+        search.innerHTML = input.value ? placeRows(searchPlaces(input.value).filter(item => item.kind === 'country').slice(0, 7)) : '';
+      });
+      const drop = content.querySelector('#wish-drop');
+      drop.addEventListener('dragover', event => { event.preventDefault(); drop.classList.add('hover'); });
+      drop.addEventListener('dragleave', () => drop.classList.remove('hover'));
+      drop.addEventListener('drop', event => {
+        event.preventDefault();
+        drop.classList.remove('hover');
+        const country = getCountry(event.dataTransfer.getData('text/plain'));
+        if (!country) return;
+        update(data => { data.countries[country.code] = { ...data.countries[country.code], status: 'wish', who: 'both' }; });
+        wishDialog();
+        notify('Страна добавлена в список желаний');
+      });
+    }
+  });
+}
+function achievements() {
+  const count = visited().length;
+  const together = visited().filter(item => item.who === 'both').length;
+  const stops = state.tours.flatMap(tour => tour.stops || []);
+  return [
+    { id: 'first', glyph: 'mapPin', title: 'Первая страна', detail: 'Отметить первую посещённую страну', done: count >= 1 },
+    { id: 'ten', glyph: 'trophy', title: 'Десять вместе', detail: 'Побывать вместе в десяти странах', done: together >= 10 },
+    { id: 'flight', glyph: 'plane', title: 'Первый перелёт', detail: 'Отметить в маршруте день с перелётом', done: stops.some(stop => stop.visited && /перел[её]т|рейс/i.test(stop.title || '')) },
+    { id: 'balloon', glyph: 'spark', title: 'Выше облаков', detail: 'Отметить полёт на воздушном шаре', done: stops.some(stop => (stop.visited && /шар/i.test(stop.title || '')) || (stop.attractions || []).some(item => item.visited && /шар/i.test(item.name))) }
+  ];
+}
+function achievementsDialog() {
+  openDialog({ title: 'Достижения', body: `<div class="achievements-grid">${achievements().map(item => `<article class="achievement ${item.done ? 'unlocked' : ''}">
+      <div>${icon(item.glyph, 29)}</div><h3>${item.title}</h3><p>${item.detail}</p><small>${item.done ? 'Открыто' : 'Впереди'}</small>
+    </article>`).join('')}</div>` });
+}
+
+function settingsDialog() {
+  const { profile } = state;
+  openDialog({ title: 'Настройки атласа', body: `
+    <form class="stack-form">
+      <div class="form-grid"><label>Ваше имя<input name="me" required maxlength="20" value="${escape(profile.me)}"></label><label>Имя партнёра<input name="her" required maxlength="20" value="${escape(profile.her)}"></label></div>
+      <div class="form-grid"><label>Ваш цвет<input name="meColor" type="color" value="${escape(profile.meColor || '#77dbce')}"></label><label>Цвет партнёра<input name="herColor" type="color" value="${escape(profile.herColor || '#ff987c')}"></label></div>
+      <label>С какой даты вы вместе<input name="since" type="date" value="${escape(profile.since || '')}"></label>
+      <div class="dialog-actions left"><button type="submit" class="btn btn-primary">Сохранить профиль</button></div>
+    </form>
+    <div class="dialog-separator"></div>
+    <div class="inline-heading"><div><h3>Атмосферный звук</h3><p>Фоновый эмбиент и звук отметки.</p></div><button type="button" class="btn btn-secondary" data-action="audio">${icon('music', 17)} ${audio?.context.state === 'running' ? 'Выключить' : 'Включить'}</button></div>
+    <div class="dialog-separator"></div>
+    <h3>Резервная копия</h3><p class="dialog-intro">Атлас хранится в этом браузере. Скачайте JSON, чтобы перенести страны, маршруты и загруженные фото на другое устройство.</p>
+    <div class="dialog-actions left"><button type="button" class="btn btn-secondary" data-action="export">${icon('download', 17)} Скачать JSON</button><button type="button" class="btn btn-secondary" data-action="import">${icon('upload', 17)} Загрузить JSON</button></div>
+    ${state.demo ? `<div class="dialog-separator"></div><div class="inline-heading"><div><h3>Демо-данные</h3><p>Начните с чистого атласа.</p></div><button type="button" class="btn btn-quiet" data-action="clear-demo">Очистить демо</button></div>` : ''}`, onMount(content) {
+      content.querySelector('form').addEventListener('submit', event => {
+        event.preventDefault();
+        const incoming = new FormData(event.currentTarget);
+        if (!String(incoming.get('me')).trim() || !String(incoming.get('her')).trim()) return;
+        update(data => { data.profile = Object.fromEntries([...incoming.entries()].map(([key, value]) => [key, value.trim()])); });
+        notify('Настройки сохранены');
+        closeDialog();
+      });
+    }
+  });
+}
+
+function backup() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'vmeste-atlas.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  notify('Резервная копия скачана');
+}
+function validateBackup(data) {
+  const isColor = value => typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value);
+  const isDate = value => value === '' || (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(dateValue(value)));
+  const photoList = images => Array.isArray(images) && images.every(item => item && safePhoto(item.src) && typeof (item.caption ?? '') === 'string');
+  const coordinate = value => value == null || Number.isFinite(value);
+  if (data?.version !== 1 || !Array.isArray(data.tours) || !data.countries || Array.isArray(data.countries) || typeof data.countries !== 'object') return false;
+  if (!data.profile || !['me','her'].every(key => typeof data.profile[key] === 'string' && data.profile[key].trim()) || !isDate(data.profile.since) || !isColor(data.profile.meColor) || !isColor(data.profile.herColor)) return false;
+  const recordsValid = Object.entries(data.countries).every(([code, item]) => {
+    if (getCountry(code)?.code !== code || !item) return false;
+    const hasMark = Object.hasOwn(labels, item.status) && Object.hasOwn(placeLabels, item.who);
+    if (!hasMark && (item.status != null || item.who != null || !item.memories?.length)) return false;
+    return Array.isArray(item.memories ?? []) && (item.memories ?? []).every(memory =>
+      memory && typeof memory.id === 'string' && typeof memory.title === 'string' &&
+      coordinate(memory.lat) && coordinate(memory.lng) && photoList(memory.photos ?? [])
+    );
+  });
+  const toursValid = data.tours.every(tour => {
+    if (!tour || typeof tour.id !== 'string' || typeof tour.title !== 'string' || !['planned','dream','completed'].includes(tour.status) || !isDate(tour.startDate || '') || !isDate(tour.endDate || '')) return false;
+    if (tour.currency && !/^[a-z]{3}$/i.test(tour.currency)) return false;
+    if ((tour.cover && !safePhoto(tour.cover)) || !photoList(tour.photos ?? []) || !Array.isArray(tour.stops) || !Array.isArray(tour.checklist ?? [])) return false;
+    return tour.stops.every(stop => stop && typeof stop.id === 'string' && typeof stop.name === 'string' && Number.isFinite(stop.day) && coordinate(stop.lat) && coordinate(stop.lng) && photoList(stop.photos ?? []) && Array.isArray(stop.attractions ?? []) && Array.isArray(stop.expenses ?? []));
+  });
+  return recordsValid && toursValid;
+}
+root.querySelector('#backup-file').addEventListener('change', async event => {
+  const file = event.currentTarget.files[0];
+  event.currentTarget.value = '';
+  if (!file) return;
+  try {
+    const candidate = JSON.parse(await file.text());
+    if (!validateBackup(candidate)) throw new Error('Unsupported backup');
+    openDialog({ title: 'Восстановить атлас?', body: `<p class="dialog-intro">Загрузка заменит текущие отметки, маршруты и настройки данными из файла.</p><div class="dialog-actions"><button class="btn btn-secondary" data-action="settings">Назад</button><button class="btn btn-primary" id="restore-confirm">Заменить данные</button></div>`,
+      onMount(content) {
+        content.querySelector('#restore-confirm').addEventListener('click', () => {
+          state = candidate;
+          mood = state.mood || 'night';
+          filter = 'all'; save(); render(); closeDialog(); notify('Атлас восстановлен');
+        });
+      }
+    });
+  } catch { notify('Не удалось прочитать резервную копию атласа.'); }
+});
+function clearDemo() {
+  openDialog({ title: 'Очистить демо-данные?', body: `<p class="dialog-intro">Удалите примеры поездок и стран. Ваши добавления и параметры профиля сохранятся.</p><div class="dialog-actions"><button class="btn btn-secondary" data-action="settings">Назад</button><button type="button" class="btn btn-primary" id="clear-confirm">Очистить демо</button></div>`, onMount(content) {
+    content.querySelector('#clear-confirm').addEventListener('click', () => {
+      const demo = createDemoState();
+      const clean = createEmptyState();
+      const countries = {};
+      for (const [code, record] of Object.entries(state.countries)) {
+        const initial = demo.countries[code];
+        if (!initial) { countries[code] = record; continue; }
+        const initialIds = new Set((initial.memories || []).map(memory => memory.id));
+        const memories = (record.memories || []).filter(memory => !initialIds.has(memory.id) || !initial.memories.some(original => original.id === memory.id && JSON.stringify(original) === JSON.stringify(memory)));
+        if (memories.length || (record.status && (record.status !== initial.status || record.who !== initial.who))) countries[code] = { ...record, memories };
+      }
+      const tours = state.tours.filter(tour => !demo.tours.some(initial => initial.id === tour.id && JSON.stringify(initial) === JSON.stringify(tour)));
+      const activeTourId = tours.find(tour => tour.id === state.activeTourId)?.id ?? null;
+      state = { ...clean, profile: state.profile, countries, tours, activeTourId, mood };
+      filter = 'all'; globe?.reset(); save(); render(); closeDialog(); notify('Демо-данные очищены');
+    });
+  } });
+}
+
+async function toggleAudio() {
+  if (!window.AudioContext) { notify('Звук недоступен в этом браузере'); return; }
+  try {
+    if (!audio) {
+      const context = new AudioContext();
+      const gain = context.createGain();
+      gain.gain.value = 0.028;
+      gain.connect(context.destination);
+      for (const [frequency, detune] of [[55, 1], [82.4, -6], [110, 8]]) {
+        const wave = context.createOscillator();
+        wave.type = 'sine'; wave.frequency.value = frequency; wave.detune.value = detune;
+        wave.connect(gain); wave.start();
+      }
+      audio = { context };
+      await context.resume();
+    } else if (audio.context.state === 'running') await audio.context.suspend();
+    else await audio.context.resume();
+    settingsDialog();
+  } catch { notify('Не удалось включить звук'); }
+}
+function chime() {
+  if (audio?.context.state !== 'running') return;
+  const { context } = audio;
+  const wave = context.createOscillator();
+  const gain = context.createGain();
+  wave.frequency.value = 587;
+  gain.gain.setValueAtTime(0.14, context.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.3);
+  wave.connect(gain).connect(context.destination);
+  wave.start();
+  wave.stop(context.currentTime + 0.32);
+}
+function discoverCountry() {
+  const choices = countryCatalog.filter(country => !state.countries[country.code]?.status && Number.isFinite(country.lat) && Number.isFinite(country.lng) && country.code !== 'AQ');
+  const country = choices[Math.floor(Math.random() * choices.length)];
+  if (!country) { notify('Все страны уже отмечены'); return; }
+  focusPoint(country);
+  setTimeout(() => countryDialog(country), prefersReducedMotion.matches ? 20 : 600);
+}
+
+root.addEventListener('dragstart', event => {
+  const place = event.target.closest('[data-place][data-kind="country"]');
+  if (place) event.dataTransfer.setData('text/plain', place.dataset.place);
+});
+root.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const data = button.dataset;
+  if (data.filter) { filter = button.closest('.map-legend') && filter === data.filter ? 'all' : data.filter; render(); return; }
+  if (data.tripId) { trips.detail(data.tripId); return; }
+  if (data.stop !== undefined) { const point = routeFor(activeTrip())[Number(data.stop)]; if (point) focusPoint(point); return; }
+  if (data.country) { countryDialog(getCountry(data.country)); return; }
+  if (data.newMemory || data.editMemory) { editMemory(data.newMemory || data.countryCode, data.editMemory); return; }
+  if (data.memoryPhotos) {
+    const record = state.countries[data.countryCode]?.memories?.find(item => item.id === data.memoryPhotos);
+    if (record?.photos?.length) trips.lightbox(record.photos, 0);
+    return;
+  }
+  if (data.place) {
+    if (data.kind === 'country') {
+      const country = getCountry(data.place);
+      if (country) { focusPoint(country); countryDialog(country); }
+    } else {
+      const location = searchCities(button.querySelector('b').textContent).find(item => item.id === data.place);
+      if (location) {
+        foundCity = location;
+        closeDialog(); render(); focusPoint(location);
+        notify(`На глобусе · ${location.name}`, 'mapPin');
+      }
+    }
+    return;
+  }
+  if (data.unmark) {
+    update(current => {
+      const record = current.countries[data.unmark];
+      if (record?.memories?.length) current.countries[data.unmark] = { memories: record.memories };
+      else delete current.countries[data.unmark];
+    });
+    closeDialog(); notify('Отметка снята'); return;
+  }
+  if (!data.action) return;
+  if (nav.some(([id]) => id === data.action) || data.action === 'settings') section(data.action);
+  if (data.action !== 'menu') root.classList.remove('menu-open');
+  const actions = {
+    atlas: () => { closeDialog(); window.scrollTo({ top: 0, behavior: 'instant' }); },
+    trips: () => trips.browse(), wish: wishDialog, memories: memoriesDialog, achievements: achievementsDialog, settings: settingsDialog,
+    search: () => searchDialog(), mark: () => searchDialog(true), 'new-trip': () => trips.edit(), 'close-dialog': closeDialog,
+    'zoom-in': () => globe?.zoom(1), 'zoom-out': () => globe?.zoom(-1),
+    'reset-globe': () => { foundCity = null; render(); globe?.reset(); },
+    random: discoverCountry,
+    mood: () => { mood = mood === 'night' ? 'day' : 'night'; state.mood = mood; save(); render(); },
+    menu: () => root.classList.toggle('menu-open'), audio: toggleAudio,
+    'show-wishes': () => { filter = 'wish'; closeDialog(); render(); globe?.reset(); },
+    export: backup, import: () => root.querySelector('#backup-file').click(), 'clear-demo': clearDemo
+  };
+  actions[data.action]?.();
+});
+document.addEventListener('keydown', event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault(); searchDialog();
+  }
+});
+render();
+import('./globe.js').then(({ createGlobe }) => {
+  globe = createGlobe(globeHost, {
+    onCountry(country) { globe?.focus(country.lat, country.lng); countryDialog(country); },
+    onPoint(point) { pointDialog(point); }
+  });
+  render();
+}).catch(error => {
+  console.error(error);
+  globeHost.innerHTML = '<p class="map-error">Глобус не загрузился. Попробуйте обновить страницу.</p>';
+});
+
+
