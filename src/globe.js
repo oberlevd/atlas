@@ -6,7 +6,7 @@ import { getCountry } from './data.js';
 const DEG = Math.PI / 180;
 const MAP_WIDTH = 2048;
 const MAP_HEIGHT = 1024;
-const HOME = { lat: 34, lng: 37, distance: 3.78 };
+const HOME = { lat: 30, lng: 29, distance: 3.86 };
 const IDLE_ROTATION_DELAY = 17000;
 const SPHERE = new THREE.Sphere(new THREE.Vector3(), 1);
 const COLORS = {
@@ -19,9 +19,16 @@ const COLORS = {
 
 const style = `
 .atlas-globe-stage { position:absolute; inset:0; overflow:hidden; touch-action:none; }
-.atlas-globe-stage canvas { display:block; width:100%; height:100%; cursor:grab; touch-action:none; }
+.atlas-globe-stage canvas { display:block; width:100%; height:100%; cursor:grab; touch-action:none; transition:opacity .7s ease; }
 .atlas-globe-stage canvas:active { cursor:grabbing; }
-.atlas-globe-markers { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+.atlas-globe-markers { position:absolute; inset:0; pointer-events:none; overflow:hidden; transition:opacity .7s ease; }
+.atlas-globe-stage.is-loading canvas, .atlas-globe-stage.is-loading .atlas-globe-markers { opacity:0; visibility:hidden; }
+.atlas-globe-loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:9px; color:#b4c6b7; font-size:11px; letter-spacing:.035em; pointer-events:none; }
+.atlas-globe-loading[hidden] { display:none; }
+.atlas-globe-loading::before { content:''; width:12px; height:12px; border:1px solid #d5ddcb30; border-top-color:#e5bea1; border-radius:50%; animation:atlas-loading 1.1s linear infinite; }
+.atlas-globe-loading.is-partial { inset:auto 14px 16px; justify-content:center; text-align:center; font-size:10px; }
+.atlas-globe-loading.is-partial::before { display:none; }
+@keyframes atlas-loading { to { transform:rotate(360deg); } }
 .atlas-globe-pin-leader { position:absolute; height:1px; background:#ffc399a0; transform-origin:left center; }
 .atlas-globe-point { position:absolute; display:grid; place-items:center; padding:0; width:13px; height:13px; border:1px solid #fff9; border-radius:50%; background:var(--marker); color:#16101b; box-shadow:0 0 0 3px color-mix(in srgb,var(--marker) 22%,transparent),0 0 13px var(--marker); pointer-events:auto; cursor:pointer; transform:translate(-50%,-50%); font-family:inherit; }
 .atlas-globe-point[hidden] { display:none; }
@@ -29,14 +36,14 @@ const style = `
 .atlas-globe-point[data-wish] { width:8px; height:8px; border:0; animation:atlas-wish 2.5s ease-out infinite; }
 .atlas-globe-point[data-visited] { border-color:#a8ffde; background:#88e4bc; }
 .atlas-globe-point:hover, .atlas-globe-point:focus-visible { z-index:3; border-color:#fff; }
-.atlas-globe-point span { position:absolute; left:calc(100% + 9px); top:50%; transform:translateY(-50%); padding:4px 7px; border:1px solid #49627380; border-radius:6px; background:#101d2ae8; color:#eef5fa; font-family:inherit; font-size:10px; font-weight:600; line-height:1.1; white-space:nowrap; pointer-events:none; }
+.atlas-globe-point span { position:absolute; left:calc(100% + 9px); top:50%; transform:translateY(-50%); padding:6px 9px; border:1px solid #b7d3bb38; border-radius:7px; background:#112d29eb; color:#fff6e7; backdrop-filter:blur(10px); box-shadow:0 4px 20px #0003; font-family:inherit; font-size:10px; font-weight:600; line-height:1.1; white-space:nowrap; pointer-events:none; }
 .atlas-globe-point span[hidden] { display:none; }
 .atlas-globe-point:hover span, .atlas-globe-point:focus-visible span { display:block; }
 .atlas-globe-point span img { display:none; width:68px; height:40px; object-fit:cover; border-radius:3px; margin-bottom:4px; }
 .atlas-globe-point:hover img, .atlas-globe-point:focus-visible img { display:block; }
-.atlas-globe-hover { position:absolute; top:0; left:0; white-space:nowrap; padding:6px 9px; border:1px solid #496273; background:#101d2af0; color:#f5f8fa; border-radius:6px; font-size:11px; pointer-events:none; z-index:4; }
+.atlas-globe-hover { position:absolute; top:0; left:0; white-space:nowrap; padding:8px 11px; border:1px solid #d5dccf50; background:#f5f1e6; color:#173b35; border-radius:7px; font-size:11px; font-weight:700; box-shadow:0 4px 18px #0003; pointer-events:none; z-index:4; }
 @keyframes atlas-wish { 0% { box-shadow:0 0 0 2px color-mix(in srgb,var(--marker) 45%,transparent),0 0 8px var(--marker); } 80%,100% { box-shadow:0 0 0 10px transparent,0 0 8px var(--marker); } }
-@media (prefers-reduced-motion:reduce) { .atlas-globe-point[data-wish] { animation:none; } }
+@media (prefers-reduced-motion:reduce) { .atlas-globe-point[data-wish], .atlas-globe-loading::before { animation:none; } .atlas-globe-stage canvas, .atlas-globe-markers { transition:none; } }
 `;
 
 const surfaceVertex = `
@@ -53,6 +60,7 @@ const surfaceVertex = `
 
 const surfaceFragment = `
   uniform sampler2D atlas;
+  uniform sampler2D geography;
   uniform sampler2D relief;
   uniform sampler2D terrainNormal;
   uniform sampler2D clouds;
@@ -67,25 +75,32 @@ const surfaceFragment = `
     vec3 east = normalize(vec3(normal.z, 0.00001, -normal.x));
     vec3 north = cross(normal, east);
     vec2 bump = texture2D(terrainNormal, vUv).rg * 2.0 - 1.0;
-    vec3 terrainDirection = normalize(normal + (east * bump.x + north * bump.y) * 0.27);
+    vec3 terrainDirection = normalize(normal + (east * bump.x + north * bump.y) * 0.42);
     vec3 viewDirection = normalize(cameraPosition - vWorld);
     float facing = clamp(dot(normal, viewDirection), 0.0, 1.0);
-    float diffuse = smoothstep(-0.62, 0.55, dot(terrainDirection, sun));
+    float diffuse = smoothstep(-0.24, 0.72, dot(terrainDirection, sun));
     vec3 palette = texture2D(atlas, vUv).rgb;
+    vec2 geographic = texture2D(geography, vUv).rg;
     vec3 terrain = texture2D(relief, vUv).rgb;
     float height = dot(terrain, vec3(0.299, 0.587, 0.114));
     float reliefEdge = height - dot(texture2D(relief, vUv + vec2(0.00085, 0.00125)).rgb, vec3(0.299, 0.587, 0.114));
-    float land = smoothstep(0.01, 0.24, (terrain.r + terrain.g) * 0.5);
+    float land = smoothstep(0.08, 0.3, geographic.r);
+    float highlighted = smoothstep(0.55, 0.9, geographic.r);
     float cloud = pow(texture2D(clouds, vec2(fract(vUv.x + cloudOffset), vUv.y)).a, 2.2);
-    float rim = pow(1.0 - facing, 2.4);
-    float vignette = mix(0.83, 1.0, smoothstep(0.0, 0.78, facing));
-    vec3 color = palette * vignette * (0.58 + 0.49 * diffuse) * (0.76 + 0.58 * land + 0.37 * reliefEdge);
-    color += vec3(0.040, 0.077, 0.105) * land * height * diffuse;
-    color += vec3(0.062, 0.103, 0.121) * cloud * (0.30 + diffuse * 0.55);
-    color += vec3(0.026, 0.088, 0.106) * rim * (0.58 + 0.42 * diffuse);
-    float specular = pow(max(dot(normal, normalize(viewDirection + sun)), 0.0), 24.0);
-    color += vec3(0.012, 0.039, 0.046) * specular * (1.0 - land);
-    color = mix(color, color * vec3(0.52, 0.64, 0.83) + vec3(0.005, 0.008, 0.020), night * (0.82 - 0.32 * diffuse));
+    float rim = pow(1.0 - facing, 3.3);
+    float vignette = mix(0.56, 1.0, smoothstep(0.0, 0.74, facing));
+    vec3 ocean = vec3(0.007, 0.032, 0.030) + terrain * vec3(0.16, 0.35, 0.29);
+    vec3 naturalLand = mix(vec3(0.025, 0.063, 0.043), terrain * vec3(0.61, 0.74, 0.53), 0.82);
+    vec3 cartography = mix(naturalLand, palette * (0.66 + height * 0.72), highlighted * 0.86);
+    vec3 color = mix(ocean, cartography, land) * vignette * (0.39 + 0.88 * diffuse);
+    color += vec3(0.13, 0.19, 0.11) * land * reliefEdge * diffuse;
+    color += vec3(0.075, 0.094, 0.078) * cloud * (0.25 + diffuse * 0.55);
+    color += vec3(0.039, 0.115, 0.092) * rim * (0.3 + 0.7 * diffuse);
+    color += vec3(0.18, 0.21, 0.15) * geographic.g * 0.23;
+    float specular = pow(max(dot(normal, normalize(viewDirection + sun)), 0.0), 36.0);
+    color += vec3(0.055, 0.089, 0.061) * specular * (1.0 - land);
+    color += vec3(0.10, 0.073, 0.030) * pow(diffuse, 4.0) * rim;
+    color = mix(color, color * vec3(0.67, 0.79, 0.81) + vec3(0.002, 0.006, 0.006), night * 0.5);
     gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
   }
@@ -99,8 +114,8 @@ const atmosphereFragment = `
     vec3 viewDirection = normalize(cameraPosition - vWorld);
     float facing = abs(dot(normal, viewDirection));
     float edge = smoothstep(0.0, 0.18, facing) * (1.0 - smoothstep(0.18, 0.42, facing));
-    vec3 tint = mix(vec3(0.22, 0.57, 0.66), vec3(0.13, 0.31, 0.57), smoothstep(-0.28, 0.65, normal.y));
-    gl_FragColor = vec4(tint, edge * 0.27);
+    vec3 tint = mix(vec3(0.18, 0.47, 0.39), vec3(0.54, 0.57, 0.34), smoothstep(-0.28, 0.8, normal.y));
+    gl_FragColor = vec4(tint, edge * 0.24);
   }
 `;
 
@@ -206,13 +221,13 @@ function countryShape(item, index) {
 }
 
 function drawAtlas(context, shapes, countries, filter, colors = COLORS) {
-  context.fillStyle = '#0a2938';
+  context.fillStyle = '#102f2c';
   context.fillRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
   const land = context.createLinearGradient(0, 0, 0, MAP_HEIGHT);
-  land.addColorStop(0, '#35535f');
-  land.addColorStop(0.33, '#254b50');
-  land.addColorStop(0.72, '#294b47');
-  land.addColorStop(1, '#335563');
+  land.addColorStop(0, '#5c7763');
+  land.addColorStop(0.33, '#58725c');
+  land.addColorStop(0.72, '#46634e');
+  land.addColorStop(1, '#799184');
   context.lineJoin = 'round';
   for (const shape of shapes) {
     const record = countries[shape.catalog?.code];
@@ -227,8 +242,8 @@ function drawAtlas(context, shapes, countries, filter, colors = COLORS) {
       context.fillStyle = land;
     }
     context.fill(shape.path, 'evenodd');
-    context.lineWidth = color ? 1.5 : 1.05;
-    context.strokeStyle = color ? color[0] : '#73a3a080';
+    context.lineWidth = color ? 1.3 : 0.75;
+    context.strokeStyle = color ? color[0] : '#b3d4b344';
     context.stroke(shape.path);
   }
   context.beginPath();
@@ -242,7 +257,7 @@ function drawAtlas(context, shapes, countries, filter, colors = COLORS) {
     context.moveTo(x, 0);
     context.lineTo(x, MAP_HEIGHT);
   }
-  context.strokeStyle = '#a2d8d51d';
+  context.strokeStyle = '#c3ddbc0e';
   context.lineWidth = 1;
   context.stroke();
 }
@@ -251,6 +266,41 @@ function texturePixel(color, alpha = 255) {
   const texture = new THREE.DataTexture(new Uint8Array([color, color, color, alpha]), 1, 1);
   texture.needsUpdate = true;
   return texture;
+}
+
+function drawGeography(context, shapes, countries, filter) {
+  context.fillStyle = '#000000';
+  context.fillRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
+  context.lineJoin = 'round';
+  for (const shape of shapes) {
+    const record = countries[shape.catalog?.code];
+    const highlighted = Boolean(colorKey(record)) && matches(record, filter);
+    context.fillStyle = highlighted ? '#ff0000' : '#660000';
+    context.fill(shape.path, 'evenodd');
+    context.strokeStyle = highlighted ? '#ff7c00' : '#666000';
+    context.lineWidth = highlighted ? 1.05 : 0.65;
+    context.stroke(shape.path);
+  }
+}
+
+function starfield() {
+  const positions = [];
+  const colors = [];
+  const count = 450;
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  for (let index = 0; index < count; index += 1) {
+    const y = 1 - (index + 0.5) / count * 2;
+    const radius = Math.sqrt(1 - y * y);
+    const angle = goldenAngle * index;
+    positions.push(Math.cos(angle) * radius * 9, y * 9, Math.sin(angle) * radius * 9);
+    const brightness = 0.22 + ((index * 17) % 13) / 20;
+    colors.push(brightness * 0.82, brightness, brightness * 0.88);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  const material = new THREE.PointsMaterial({ size: 0.026, vertexColors: true, transparent: true, opacity: 0.64, depthWrite: false });
+  return new THREE.Points(geometry, material);
 }
 
 function routeArc(first, next) {
@@ -291,8 +341,8 @@ function arcMaterial(time, color, offset) {
   });
 }
 
-function loadTexture(path, callback) {
-  const initiate = () => new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}globe/${path}`, callback, undefined, () => {});
+function loadTexture(path, callback, onError = () => {}) {
+  const initiate = () => new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}globe/${path}`, callback, undefined, onError);
   if ('requestIdleCallback' in window) return window.requestIdleCallback(initiate, { timeout: 1250 });
   return window.setTimeout(initiate, 180);
 }
@@ -364,7 +414,7 @@ function setupFallback(stage, source) {
       }
       diskContext.putImageData(image, 0, 0);
       context.clearRect(0, 0, display.width, display.height);
-      context.shadowColor = '#4fa7bc94';
+      context.shadowColor = '#74b59980';
       context.shadowBlur = 14;
       context.drawImage(disk, (display.width - diameter) / 2, (display.height - diameter) / 2, diameter, diameter);
       context.shadowBlur = 0;
@@ -394,7 +444,8 @@ function setupFallback(stage, source) {
 
 export function createGlobe(host, { onCountry, onPoint } = {}) {
   const stage = document.createElement('div');
-  stage.className = 'atlas-globe-stage';
+  stage.className = 'atlas-globe-stage is-loading';
+  stage.setAttribute('aria-busy', 'true');
   const styles = document.createElement('style');
   styles.textContent = style;
   const markers = document.createElement('div');
@@ -402,7 +453,11 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
   const hoverLabel = document.createElement('div');
   hoverLabel.className = 'atlas-globe-hover';
   hoverLabel.hidden = true;
-  stage.append(styles, markers, hoverLabel);
+  const loading = document.createElement('div');
+  loading.className = 'atlas-globe-loading';
+  loading.setAttribute('role', 'status');
+  loading.textContent = 'Разворачиваем атлас…';
+  stage.append(styles, markers, hoverLabel, loading);
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
   host.append(stage);
 
@@ -413,8 +468,13 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
   const palette = new THREE.CanvasTexture(map);
   palette.colorSpace = THREE.SRGBColorSpace;
   palette.anisotropy = 4;
+  const geographyMap = canvas(MAP_WIDTH, MAP_HEIGHT);
+  const geographyContext = geographyMap.getContext('2d');
+  const geography = new THREE.CanvasTexture(geographyMap);
+  geography.anisotropy = 4;
   const surface = {
     atlas: { value: palette },
+    geography: { value: geography },
     relief: { value: texturePixel(90) },
     terrainNormal: { value: texturePixel(128) },
     clouds: { value: texturePixel(0, 0) },
@@ -425,6 +485,8 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
   drawAtlas(mapContext, [], {}, 'all');
 
   const scene = new THREE.Scene();
+  const stars = starfield();
+  scene.add(stars);
   const camera = new THREE.PerspectiveCamera(34, 1, 0.01, 30);
   camera.position.copy(vectorAt(HOME.lat, HOME.lng, HOME.distance));
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -496,11 +558,34 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
   let flight;
   let mood = 'day';
   let colors = COLORS;
+  let geographySettled = false;
+  let surfaceSettled = !renderer;
+  let loadingFailed = false;
+  let loadingExpired = false;
+  const loadingDeadline = window.setTimeout(() => {
+    loadingExpired = true;
+    updateLoading();
+  }, 8000);
+
+  function updateLoading() {
+    if (disposed) return;
+    const settled = geographySettled && surfaceSettled;
+    if (!settled && !loadingExpired) return;
+    clearTimeout(loadingDeadline);
+    stage.classList.remove('is-loading');
+    stage.setAttribute('aria-busy', 'false');
+    const partial = loadingFailed || !settled;
+    loading.hidden = !partial;
+    loading.classList.toggle('is-partial', partial);
+    if (partial) loading.textContent = 'Часть карты не загрузилась. Попробуйте обновить страницу.';
+  }
 
   function redrawMap() {
     const { countries = {}, filter = 'all' } = latest;
     drawAtlas(mapContext, shapeList, countries, filter, colors);
+    drawGeography(geographyContext, shapeList, countries, filter);
     palette.needsUpdate = true;
+    geography.needsUpdate = true;
     fallback?.refresh();
   }
 
@@ -517,15 +602,28 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
       pickContext.fill(shape.path, 'evenodd');
     }
     redrawMap();
+    geographySettled = true;
+    updateLoading();
   }).catch((error) => {
     if (error.name !== 'AbortError') console.warn(error);
+    geographySettled = true;
+    loadingFailed = true;
+    updateLoading();
   });
 
   if (renderer) {
     loadTexture('earth.jpg', (texture) => {
       if (disposed) return texture.dispose();
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = 4;
       surface.relief.value.dispose();
       surface.relief.value = texture;
+      surfaceSettled = true;
+      updateLoading();
+    }, () => {
+      surfaceSettled = true;
+      loadingFailed = true;
+      updateLoading();
     });
     loadTexture('normal.jpg', (texture) => {
       if (disposed) return texture.dispose();
@@ -835,6 +933,7 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
 
   function destroy() {
     disposed = true;
+    clearTimeout(loadingDeadline);
     atlasRequest.abort();
     cancelAnimationFrame(frame);
     resize.disconnect();
@@ -845,6 +944,9 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
     body.material.dispose();
     atmosphere.material.dispose();
     palette.dispose();
+    geography.dispose();
+    stars.geometry.dispose();
+    stars.material.dispose();
     surface.relief.value.dispose();
     surface.terrainNormal.value.dispose();
     surface.clouds.value.dispose();

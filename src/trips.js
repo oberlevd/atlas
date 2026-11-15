@@ -176,11 +176,14 @@ export function mountTrips(_host, {
     const photo = trip.cover || galleryFor(trip)[0]?.src;
     const days = duration(trip);
     const flagText = flags(trip.stops);
+    const cities = [...new Set(items(trip.stops).map(stop => stop.name).filter(Boolean))];
+    const routeLabel = cities.slice(0, 3).join(' · ');
     return `<button type="button" class="trip-card" data-trip-id="${E(trip.id)}">
       <span class="trip-card-image">${imageTag(photo)}${statusBadge(trip.status)}
         <span class="trip-card-arrow">${icon('arrow')}</span>
       </span>
       <span class="trip-card-content">
+        ${routeLabel ? `<span class="trip-card-route">${E(routeLabel)}${cities.length > 3 ? ` · +${cities.length - 3}` : ''}</span>` : ''}
         <span class="trip-card-name">${flagText ? `<span class="trip-flag">${flagText}</span>` : ''}<strong>${E(trip.title)}</strong></span>
         <span class="trip-card-values"><span>${icon('calendar', 14)}${E(days ? formatDays(days) : tripDates(trip))}</span><span>${icon('wallet', 14)}${E(number(trip.budget) ? money(trip.budget, trip.currency) : 'Бюджет уточняется')}</span></span>
       </span>

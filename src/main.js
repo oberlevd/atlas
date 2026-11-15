@@ -1,9 +1,14 @@
 
 import '@fontsource-variable/manrope';
+import '@fontsource/cormorant-garamond/cyrillic-500.css';
+import '@fontsource/cormorant-garamond/latin-500.css';
+import '@fontsource/cormorant-garamond/cyrillic-500-italic.css';
+import '@fontsource/cormorant-garamond/latin-500-italic.css';
 import './style.css';
 import { countryCatalog, getCountry, searchCities, searchPlaces, createDemoState, createEmptyState } from './data.js';
 import { icon } from './icons.js';
 import { mountTrips } from './trips.js';
+import { createJourneyPlayer } from './journey.js';
 
 const root = document.querySelector('#app');
 const ITEM = 'vmeste-atlas';
@@ -50,6 +55,7 @@ let foundCity;
 let toastTimer;
 let audio;
 let lastFocus;
+let journey;
 const prefersReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 function save() {
@@ -95,7 +101,7 @@ root.innerHTML = `
         <span class="brand-mark">${icon('orbit', 27)}</span><span><strong>Вместе<span>.</span></strong><small>АТЛАС НА ДВОИХ</small></span>
       </button>
       <div class="sidebar-main">
-        <div class="nav-label">ПУТЕШЕСТВИЯ</div>
+        <div class="nav-label">НАШ МАЛЕНЬКИЙ МИР</div>
         <nav class="nav" aria-label="Разделы атласа">${nav.map(navItem).join('')}</nav>
       </div>
       <div class="sidebar-bottom">
@@ -115,15 +121,19 @@ root.innerHTML = `
         </div>
       </header>
       <main class="dashboard">
-        <section class="heading">
-          <div><div class="eyebrow"><i></i> НАШИ ПУТЕШЕСТВИЯ</div><h1>Наш мир<span>.</span></h1><p>Места, где мы были и где ещё побываем.</p></div>
-          <button type="button" class="btn btn-primary mark-button" data-action="mark">${icon('plus', 20)} Отметить страну</button>
-        </section>
         <div class="hero-grid">
           <section id="map-panel" class="map-panel" aria-labelledby="map-heading">
+            <div class="hero-copy">
+              <div class="eyebrow"><i></i> АТЛАС НА ДВОИХ</div>
+              <h1>Весь мир.<br><em>Вдвоём.</em></h1>
+              <p>Места, которые стали нашими.<br>И тысячи поводов отправиться дальше.</p>
+              <button type="button" class="btn hero-primary" data-action="mark">${icon('plus', 18)} Отметить страну</button>
+              <button type="button" class="hero-discover" data-action="random">${icon('dice', 17)} Довериться случаю ${icon('arrow', 17)}</button>
+              <div id="hero-couple" class="hero-couple"></div>
+            </div>
             <div class="globe-host" id="globe-host" aria-label="Интерактивный глобус"></div>
             <div class="map-header">
-              <div class="map-title"><span class="map-icon">${icon('globe', 19)}</span><div><h2 id="map-heading">Глобус путешествий</h2><p>Страны и маршруты</p></div></div>
+              <h2 id="map-heading" class="visually-hidden">Глобус путешествий</h2>
               <div id="filters" class="map-filters" aria-label="Слои глобуса"></div>
             </div>
             <div class="map-controls" aria-label="Управление глобусом">
@@ -135,16 +145,22 @@ root.innerHTML = `
             </div>
             <div class="map-footer">
               <div id="map-legend" class="map-legend"></div>
-              <p class="map-help">Перетащите глобус, чтобы вращать</p>
+              <p class="map-help">Вращайте. Исследуйте. Отмечайте.</p>
             </div>
+            <div id="journey-player"></div>
           </section>
-          <section class="trip-panel" id="upcoming" aria-label="Следующая поездка"></section>
         </div>
         <section class="stats-grid" id="stats" aria-label="Статистика путешествий"></section>
+        <section class="overview-row">
+          <section class="trip-panel" id="upcoming" aria-label="Следующая поездка"></section>
+          <section class="memory-spotlight" id="memory-spotlight" aria-label="Воспоминание из путешествия"></section>
+        </section>
         <section class="lower-section" aria-labelledby="recent-title">
-          <div class="section-head"><div><h2 id="recent-title">Наши маршруты</h2><p>Будущие поездки и уже пройденные дороги.</p></div><button class="btn btn-secondary" data-action="trips">Все маршруты ${icon('arrow', 17)}</button></div>
+          <div class="section-head"><div><div class="eyebrow">СЛЕДУЯ ЗА ЛЮБОПЫТСТВОМ</div><h2 id="recent-title">Дороги, которые зовут</h2></div><button class="btn btn-secondary" data-action="trips">Все маршруты ${icon('arrow', 17)}</button></div>
           <div class="recent-trips" id="recent-trips"></div>
         </section>
+        <section class="wish-section" id="wish-section" aria-label="Страны мечты"></section>
+        <footer class="atlas-footer"><span>Вместе. <em>Где бы мы ни были.</em></span><button class="text-btn" data-action="export">${icon('download', 15)} Сохранить наш атлас</button></footer>
       </main>
     </div>
   </div>
@@ -165,6 +181,7 @@ function section(name) {
 }
 
 function openDialog({ title, body, wide, onMount }) {
+  journey?.stop();
   if (!dialog.open) lastFocus = document.activeElement;
   dialog.className = `dialog ${wide ? 'dialog-wide' : ''}`;
   dialog.innerHTML = `<header class="dialog-header"><h2 id="dialog-title">${escape(title)}</h2>${roundButton('close', 'Закрыть', 'close-dialog')}</header><div class="dialog-body">${body}</div>`;
@@ -203,6 +220,7 @@ function routeFor(tour) {
 }
 function selectTour(id) {
   if (state.activeTourId === id) return;
+  journey?.stop();
   foundCity = null;
   update(current => { current.activeTourId = id; });
   const first = routeFor(activeTrip())[0];
@@ -229,6 +247,9 @@ function pointDialog(point) {
 const trips = mountTrips(root, {
   getState: () => state, update, openDialog, closeDialog, focusPoint, selectTour, notify, escape,
   formatDate, formatMoney, citySearch: searchCities
+});
+journey = createJourneyPlayer(root.querySelector('#journey-player'), {
+  getTour: activeTrip, focusPoint, notify, escape, formatDate
 });
 
 function avatar(name, person, size = '') {
@@ -260,12 +281,31 @@ function tripPanel(tour) {
     ${points.length ? `<div class="trip-stops">${points.slice(0, 3).map((point, idx) => `
       <button type="button" class="trip-stop" title="Показать на глобусе" data-stop="${idx}"><span class="stop-dot ${point.visited ? 'visited' : ''}"></span><strong>${escape(point.name)}</strong><small>${point.day === point.lastDay ? 'День ' + point.day : 'Дни ' + point.day + '–' + point.lastDay}</small></button>
     `).join('')}${points.length > 3 ? `<span class="more-stops">Ещё ${points.length - 3}</span>` : ''}</div>` : ''}
-    <button type="button" class="btn trip-open" data-trip-id="${escape(tour.id)}">Открыть маршрут ${icon('arrow', 17)}</button>
+    <div class="trip-actions"><button type="button" class="btn trip-open" data-trip-id="${escape(tour.id)}">Открыть маршрут ${icon('arrow', 17)}</button><button type="button" class="btn replay-btn" data-action="play-route" title="Пролёт по маршруту">${icon('plane', 17)} Пролететь</button></div>
     ${tour.status === 'planned' && countdown > 0 ? `<p class="trip-count"><span>До поездки</span><b>${countdown} <small>${dayWord(countdown)}</small></b></p>` : ''}
   `;
 }
 function statsCard(glyph, label, value, next, variant, extra = '') {
   return `<article class="stat-card ${variant}"><div class="stat-top"><span class="stat-icon">${icon(glyph, 19)}</span><span>${label}</span></div><div class="stat-value">${value}</div><div class="stat-detail">${next}</div>${extra}</article>`;
+}
+function renderJournal() {
+  const memories = Object.entries(state.countries).flatMap(([code, record]) =>
+    (record.memories || []).map(memory => ({ ...memory, country: getCountry(code) }))
+  ).filter(memory => memory.country).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const memory = memories[0];
+  const image = safePhoto(memory?.photos?.[0]?.src);
+  root.querySelector('#memory-spotlight').innerHTML = memory ? `
+    <div class="eyebrow">ОСТАЁТСЯ С НАМИ</div>
+    <button class="polaroid" data-action="memories" aria-label="Открыть воспоминания">
+      ${image ? `<img src="${image}" alt="${escape(memory.photos[0].caption || memory.title)}" loading="lazy">` : `<span class="polaroid-blank">${icon('book', 48)}</span>`}
+      <span>${escape(memory.city || memory.country.name)} <small>${formatDate(memory.date)}</small></span>
+    </button>
+    <div class="spotlight-copy"><h2>${escape(memory.title)}</h2><p>${escape(memory.text || 'Место, которое хочется запомнить.')}</p><button class="text-btn" data-action="memories">Открыть дневник ${icon('arrow', 16)}</button></div>
+  ` : `<div class="eyebrow">ОСТАЁТСЯ С НАМИ</div><div class="empty-memory">${icon('book', 33)}<h2>У каждого места<br>будет своя история.</h2><p>Сохраните первое воспоминание о вашей поездке.</p><button class="btn btn-secondary" data-action="mark">${icon('plus', 16)} Добавить воспоминание</button></div>`;
+  const wishes = Object.entries(state.countries).filter(([, record]) => record.status === 'wish').map(([code]) => getCountry(code)).filter(Boolean);
+  root.querySelector('#wish-section').innerHTML = `
+    <div class="section-head"><div><div class="eyebrow">СНАЧАЛА БЫЛА МЕЧТА</div><h2>Когда-нибудь мы будем здесь</h2></div><button class="text-btn" data-action="wish">Карта желаний ${icon('arrow', 17)}</button></div>
+    <div class="wish-cards">${wishes.slice(0, 3).map(country => `<button class="wish-card" data-country="${country.code}"><span class="wish-flag">${country.flag}</span><span><strong>${escape(country.name)}</strong><small>${Math.abs(country.lat).toFixed(1)}° ${country.lat >= 0 ? 'N' : 'S'} &nbsp; ${Math.abs(country.lng).toFixed(1)}° ${country.lng >= 0 ? 'E' : 'W'}</small></span>${icon('arrow', 20)}</button>`).join('')}<button class="wish-add" data-action="wish">${icon('plus', 23)} Ещё одна мечта</button></div>`;
 }
 function render() {
   const { profile } = state;
@@ -283,6 +323,7 @@ function render() {
   const me = countries.filter(item => item.who !== 'her').length;
   const her = countries.filter(item => item.who !== 'me').length;
   const percent = +(100 * countries.length / countryCatalog.length).toFixed(1);
+  root.querySelector('#hero-couple').innerHTML = `<div class="avatar-stack">${avatar(profile.me, 'me')}${avatar(profile.her, 'her')}</div><span>${escape(profile.me)} и ${escape(profile.her)}<small>${profile.since ? `${daysTogether(profile.since).toLocaleString('ru-RU')} ${dayWord(daysTogether(profile.since))} одной истории` : 'Наша история путешествий'}</small></span>`;
   root.querySelector('#upcoming').innerHTML = tripPanel(tour);
   root.querySelector('#stats').innerHTML = [
     statsCard('heart', 'Вместе посетили', `${jointly} <small>${countryWord(jointly)}</small>`, 'Совместные путешествия', 'stat-coral'),
@@ -290,6 +331,7 @@ function render() {
     statsCard('globe', 'Открыто мира', `${percent.toLocaleString('ru-RU')}<small>%</small>`, `${countries.length} из ${countryCatalog.length} стран и территорий`, 'stat-purple', `<div class="stat-progress"><span style="width:${percent}%"></span></div>`)
   ].join('');
   root.querySelector('#recent-trips').innerHTML = state.tours.length ? state.tours.slice(0, 3).map(trips.card).join('') : `<button type="button" class="add-trip-card" data-action="new-trip">${icon('plus', 22)} Добавить первый маршрут</button>`;
+  renderJournal();
   if (globe) {
     const route = routeFor(tour);
     const points = Object.values(state.countries).flatMap(record => (record.memories ?? []).filter(memory => Number.isFinite(memory.lat) && Number.isFinite(memory.lng)).map(memory => ({ ...memory, name: memory.city || memory.title, photo: memory.photos?.[0]?.src, visited: true })));
@@ -692,6 +734,11 @@ root.addEventListener('click', event => {
     random: discoverCountry,
     mood: () => { mood = mood === 'night' ? 'day' : 'night'; state.mood = mood; save(); render(); },
     menu: () => root.classList.toggle('menu-open'), audio: toggleAudio,
+    'play-route': () => {
+      closeDialog();
+      root.querySelector('#map-panel').scrollIntoView({ block: 'start', behavior: prefersReducedMotion.matches ? 'instant' : 'smooth' });
+      journey.start();
+    },
     'show-wishes': () => { filter = 'wish'; closeDialog(); render(); globe?.reset(); },
     export: backup, import: () => root.querySelector('#backup-file').click(), 'clear-demo': clearDemo
   };
@@ -713,5 +760,3 @@ import('./globe.js').then(({ createGlobe }) => {
   console.error(error);
   globeHost.innerHTML = '<p class="map-error">Глобус не загрузился. Попробуйте обновить страницу.</p>';
 });
-
-
