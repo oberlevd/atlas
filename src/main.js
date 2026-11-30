@@ -164,7 +164,7 @@ root.innerHTML = `
           <div class="recent-trips" id="recent-trips"></div>
         </section>
         <section class="wish-section" id="wish-section" aria-label="Страны мечты"></section>
-        <footer class="atlas-footer"><span>Вместе. <em>Где бы мы ни были.</em></span><button class="text-btn" data-action="export">${icon('download', 15)} Сохранить наш атлас</button></footer>
+        <footer class="atlas-footer"><span>Вместе. <em>Где бы мы ни были.</em></span><a class="texture-credit" href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener noreferrer">Земля: Solar System Scope · CC BY 4.0</a><button class="text-btn" data-action="export">${icon('download', 15)} Сохранить наш атлас</button></footer>
       </main>
     </div>
   </div>

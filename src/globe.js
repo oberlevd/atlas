@@ -4,8 +4,8 @@ import { feature } from 'topojson-client';
 import { getCountry } from './data.js';
 
 const DEG = Math.PI / 180;
-const MAP_WIDTH = 2048;
-const MAP_HEIGHT = 1024;
+const MAP_WIDTH = 4096;
+const MAP_HEIGHT = 2048;
 const HOME = { lat: 30, lng: 29, distance: 3.86 };
 const IDLE_ROTATION_DELAY = 17000;
 const SPHERE = new THREE.Sphere(new THREE.Vector3(), 1);
@@ -75,7 +75,7 @@ const surfaceFragment = `
     vec3 east = normalize(vec3(normal.z, 0.00001, -normal.x));
     vec3 north = cross(normal, east);
     vec2 bump = texture2D(terrainNormal, vUv).rg * 2.0 - 1.0;
-    vec3 terrainDirection = normalize(normal + (east * bump.x + north * bump.y) * 0.42);
+    vec3 terrainDirection = normalize(normal + (east * bump.x + north * bump.y) * 0.18);
     vec3 viewDirection = normalize(cameraPosition - vWorld);
     float facing = clamp(dot(normal, viewDirection), 0.0, 1.0);
     float diffuse = smoothstep(-0.24, 0.72, dot(terrainDirection, sun));
@@ -94,15 +94,14 @@ const surfaceFragment = `
     vec3 cartography = mix(naturalLand, palette * (0.66 + height * 0.72), highlighted * 0.86);
     vec3 color = mix(ocean, cartography, land) * vignette * (0.39 + 0.88 * diffuse);
     color += vec3(0.13, 0.19, 0.11) * land * reliefEdge * diffuse;
-    color += vec3(0.075, 0.094, 0.078) * cloud * (0.25 + diffuse * 0.55);
+    color += vec3(0.025, 0.031, 0.026) * cloud * (0.25 + diffuse * 0.55);
     color += vec3(0.039, 0.115, 0.092) * rim * (0.3 + 0.7 * diffuse);
     float specular = pow(max(dot(normal, normalize(viewDirection + sun)), 0.0), 36.0);
     color += vec3(0.055, 0.089, 0.061) * specular * (1.0 - land);
     color += vec3(0.10, 0.073, 0.030) * pow(diffuse, 4.0) * rim;
     color = mix(color, color * vec3(0.67, 0.79, 0.81) + vec3(0.002, 0.006, 0.006), night * 0.5);
-    // Two-tone boundaries remain legible across light terrain and adjacent visit colors.
-    color = mix(color, vec3(0.007, 0.025, 0.021), smoothstep(0.08, 0.8, geographic.b) * 0.9);
-    color = mix(color, vec3(0.43, 0.56, 0.43), smoothstep(0.08, 0.8, geographic.g) * 0.82);
+    // A single dark ink line separates visited countries without a bright halo.
+    color = mix(color, vec3(0.006, 0.018, 0.015), smoothstep(0.04, 0.9, geographic.b) * 0.88);
     gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
   }
@@ -247,11 +246,8 @@ function drawAtlas(context, shapes, countries, filter, colors = COLORS) {
   }
   // Draw outlines after every fill so neighboring countries cannot cover their borders.
   for (const shape of shapes) {
-    context.lineWidth = 3;
+    context.lineWidth = 1.5;
     context.strokeStyle = '#0c2822';
-    context.stroke(shape.path);
-    context.lineWidth = 1.1;
-    context.strokeStyle = '#bfd0a7';
     context.stroke(shape.path);
   }
   context.beginPath();
@@ -289,10 +285,7 @@ function drawGeography(context, shapes, countries, filter) {
   context.globalCompositeOperation = 'lighter';
   for (const shape of shapes) {
     context.strokeStyle = '#0000ff';
-    context.lineWidth = 3;
-    context.stroke(shape.path);
-    context.strokeStyle = '#00ff00';
-    context.lineWidth = 1.1;
+    context.lineWidth = 1.5;
     context.stroke(shape.path);
   }
   context.globalCompositeOperation = 'source-over';
@@ -532,7 +525,10 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
   if (context) {
     try {
       renderer = new THREE.WebGLRenderer({ canvas: displayCanvas, context, ...contextOptions });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      palette.anisotropy = anisotropy;
+      geography.anisotropy = anisotropy;
       stage.prepend(renderer.domElement);
     } catch (error) {
       console.warn('WebGL renderer unavailable', error);
@@ -627,10 +623,12 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
   });
 
   if (renderer) {
-    loadTexture('earth.jpg', (texture) => {
+    const earthTexture = renderer.capabilities.maxTextureSize >= 8192 && !window.matchMedia('(max-width: 700px)').matches
+      ? 'earth-8k.webp' : 'earth-4k.webp';
+    loadTexture(earthTexture, (texture) => {
       if (disposed) return texture.dispose();
       texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = 4;
+      texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       surface.relief.value.dispose();
       surface.relief.value = texture;
       surfaceSettled = true;
