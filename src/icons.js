@@ -1,4 +1,6 @@
 const paths = {
+  expand: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
+  collapse: '<path d="M3 8h5V3m8 0v5h5M8 21v-5H3m13 5v-5h5"/>',
   orbit: '<circle cx="12" cy="12" r="6.25"/><ellipse cx="12" cy="12" rx="10" ry="3.4" transform="rotate(-33 12 12)"/><circle cx="19.6" cy="5" r="1.65" fill="currentColor" stroke="none"/>',
   globe: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
   route: '<circle cx="6" cy="18" r="2"/><path d="M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"/><path d="m14 3 3 3-3 3"/>',

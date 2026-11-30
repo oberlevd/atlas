@@ -9,6 +9,8 @@ import { countryCatalog, getCountry, searchCities, searchPlaces, createDemoState
 import { icon } from './icons.js';
 import { mountTrips } from './trips.js';
 import { createJourneyPlayer } from './journey.js';
+import { createMapView } from './map-view.js';
+import './themes.css';
 
 const root = document.querySelector('#app');
 const ITEM = 'vmeste-atlas';
@@ -56,6 +58,8 @@ let toastTimer;
 let audio;
 let lastFocus;
 let journey;
+let mapView;
+let theme = state.theme === 'light' || state.theme === 'dark' ? state.theme : document.documentElement.dataset.theme || 'dark';
 const prefersReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 function save() {
@@ -117,23 +121,22 @@ root.innerHTML = `
         </div>
         <div class="topbar-actions">
           <button type="button" class="search-trigger" aria-label="Найти страну или город" data-action="search">${icon('search', 17)} <span>Найти страну или город</span><kbd>Ctrl K</kbd></button>
-          ${roundButton('moon', 'Сменить освещение глобуса', 'mood', 'mood-btn')}
+          <button class="btn theme-toggle" type="button" data-action="theme" aria-label="Включить светлую тему"></button>
         </div>
       </header>
       <main class="dashboard">
         <div class="hero-grid">
           <section id="map-panel" class="map-panel" aria-labelledby="map-heading">
-            <div class="hero-copy">
-              <div class="eyebrow"><i></i> АТЛАС НА ДВОИХ</div>
-              <h1>Весь мир.<br><em>Вдвоём.</em></h1>
-              <p>Места, которые стали нашими.<br>И тысячи поводов отправиться дальше.</p>
-              <button type="button" class="btn hero-primary" data-action="mark">${icon('plus', 18)} Отметить страну</button>
-              <button type="button" class="hero-discover" data-action="random">${icon('dice', 17)} Довериться случаю ${icon('arrow', 17)}</button>
-              <div id="hero-couple" class="hero-couple"></div>
+            <div class="atlas-toolbar">
+              <div class="atlas-title">${icon('globe', 23)}<h1 id="map-heading">Наш атлас</h1></div>
+              <div class="atlas-actions">
+                ${roundButton('search', 'Поиск на глобусе', 'search')}
+                <button type="button" class="btn hero-primary" data-action="mark">${icon('plus', 18)} <span>Отметить страну</span></button>
+                <button type="button" class="btn fullscreen-toggle" data-action="fullscreen" aria-label="Открыть глобус на весь экран" aria-pressed="false">${icon('expand', 18)}<span>На весь экран</span></button>
+              </div>
             </div>
             <div class="globe-host" id="globe-host" aria-label="Интерактивный глобус"></div>
             <div class="map-header">
-              <h2 id="map-heading" class="visually-hidden">Глобус путешествий</h2>
               <div id="filters" class="map-filters" aria-label="Слои глобуса"></div>
             </div>
             <div class="map-controls" aria-label="Управление глобусом">
@@ -142,10 +145,11 @@ root.innerHTML = `
               ${roundButton('locate', 'Вернуться к исходному виду', 'reset-globe')}
               <span class="map-control-divider"></span>
               ${roundButton('dice', 'Случайная страна', 'random')}
+              ${roundButton('moon', 'Сменить освещение глобуса', 'mood', 'mood-btn')}
             </div>
             <div class="map-footer">
               <div id="map-legend" class="map-legend"></div>
-              <p class="map-help">Вращайте. Исследуйте. Отмечайте.</p>
+              <p class="map-help">Потяните, чтобы вращать · Нажмите на страну</p>
             </div>
             <div id="journey-player"></div>
           </section>
@@ -171,6 +175,23 @@ root.innerHTML = `
 
 const dialog = root.querySelector('#dialog');
 const globeHost = root.querySelector('#globe-host');
+mapView = createMapView(root.querySelector('#map-panel'), {
+  onChange(expanded) {
+    const button = root.querySelector('.fullscreen-toggle');
+    button.innerHTML = `${icon(expanded ? 'collapse' : 'expand', 18)}<span>${expanded ? 'Свернуть' : 'На весь экран'}</span>`;
+    button.setAttribute('aria-label', expanded ? 'Выйти из полноэкранного режима' : 'Открыть глобус на весь экран');
+    button.setAttribute('aria-pressed', String(expanded));
+  }
+});
+
+function applyTheme() {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#101b19' : '#f5f3ec';
+  try { localStorage.setItem('vmeste-theme', theme); } catch {}
+  const button = root.querySelector('.theme-toggle');
+  button.innerHTML = `${icon(theme === 'dark' ? 'sun' : 'moon', 18)}<span>${theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}</span>`;
+  button.setAttribute('aria-label', theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему');
+}
 function section(name) {
   for (const button of root.querySelectorAll('.nav-item')) {
     const selected = name === button.dataset.action;
@@ -323,7 +344,6 @@ function render() {
   const me = countries.filter(item => item.who !== 'her').length;
   const her = countries.filter(item => item.who !== 'me').length;
   const percent = +(100 * countries.length / countryCatalog.length).toFixed(1);
-  root.querySelector('#hero-couple').innerHTML = `<div class="avatar-stack">${avatar(profile.me, 'me')}${avatar(profile.her, 'her')}</div><span>${escape(profile.me)} и ${escape(profile.her)}<small>${profile.since ? `${daysTogether(profile.since).toLocaleString('ru-RU')} ${dayWord(daysTogether(profile.since))} одной истории` : 'Наша история путешествий'}</small></span>`;
   root.querySelector('#upcoming').innerHTML = tripPanel(tour);
   root.querySelector('#stats').innerHTML = [
     statsCard('heart', 'Вместе посетили', `${jointly} <small>${countryWord(jointly)}</small>`, 'Совместные путешествия', 'stat-coral'),
@@ -615,6 +635,8 @@ root.querySelector('#backup-file').addEventListener('change', async event => {
         content.querySelector('#restore-confirm').addEventListener('click', () => {
           state = candidate;
           mood = state.mood || 'night';
+          theme = state.theme === 'light' ? 'light' : 'dark';
+          applyTheme();
           filter = 'all'; save(); render(); closeDialog(); notify('Атлас восстановлен');
         });
       }
@@ -636,7 +658,7 @@ function clearDemo() {
       }
       const tours = state.tours.filter(tour => !demo.tours.some(initial => initial.id === tour.id && JSON.stringify(initial) === JSON.stringify(tour)));
       const activeTourId = tours.find(tour => tour.id === state.activeTourId)?.id ?? null;
-      state = { ...clean, profile: state.profile, countries, tours, activeTourId, mood };
+      state = { ...clean, profile: state.profile, countries, tours, activeTourId, mood, theme };
       filter = 'all'; globe?.reset(); save(); render(); closeDialog(); notify('Демо-данные очищены');
     });
   } });
@@ -733,6 +755,8 @@ root.addEventListener('click', event => {
     'reset-globe': () => { foundCity = null; render(); globe?.reset(); },
     random: discoverCountry,
     mood: () => { mood = mood === 'night' ? 'day' : 'night'; state.mood = mood; save(); render(); },
+    theme: () => { theme = theme === 'dark' ? 'light' : 'dark'; state.theme = theme; applyTheme(); save(); },
+    fullscreen: () => mapView.toggle(),
     menu: () => root.classList.toggle('menu-open'), audio: toggleAudio,
     'play-route': () => {
       closeDialog();
@@ -749,6 +773,7 @@ document.addEventListener('keydown', event => {
     event.preventDefault(); searchDialog();
   }
 });
+applyTheme();
 render();
 import('./globe.js').then(({ createGlobe }) => {
   globe = createGlobe(globeHost, {

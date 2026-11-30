@@ -1,0 +1,179 @@
+:root {
+  --soft: #e9eddf; --on-accent: #fffdf3; --sidebar: #eeeee5;
+  --input: #fafbf5;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #101b19; --surface: #192824; --panel: #192824;
+  --text: #e7ebdf; --muted: #a6b5a7; --line: #34463d;
+  --accent: #c4d3a8; --accent-hover: #d6e2be; --on-accent: #203127;
+  --soft: #263a30; --sidebar: #14211d; --input: #13201c;
+}
+body { font-size: 16px; }
+.sidebar { background: var(--sidebar); }
+.brand small, .nav-label { font-size: 11px; letter-spacing: .1em; }
+.nav-item { font-size: 14px; min-height: 46px; }
+.profile-card strong { font-size: 13px; }
+.profile-card small { font-size: 12px; }
+.breadcrumb, .search-trigger { font-size: 13px; }
+.btn, .trip-button { font-size: 14px; }
+.theme-toggle { background: var(--surface); border-color: var(--line); color: var(--text); }
+.theme-toggle:hover { background: var(--soft); }
+.dashboard { max-width: 1800px; padding-top: 24px; }
+.map-panel { height: clamp(620px,76vh,900px); min-height: 0; border-radius: 22px; background: radial-gradient(ellipse at 50% 55%,#244638 0%,#102f27 46%,#0a211b 100%); }
+.atlas-toolbar { position: absolute; z-index: 4; inset: 22px 24px auto; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.atlas-title, .atlas-actions { display: flex; align-items: center; gap: 12px; }
+.atlas-title { color: #d8dfc6; }
+.atlas-title h1 { font-family: var(--font-display); font-size: 36px; font-weight: 500; letter-spacing: -.025em; white-space: nowrap; }
+.atlas-actions .icon-btn, .fullscreen-toggle { background: #17382ed9; border-color: #53715b; color: #e4e8d5; }
+.atlas-actions .icon-btn { width: 42px; height: 42px; }
+.atlas-actions .btn { min-height: 42px; padding: 10px 14px; }
+.fullscreen-toggle:hover { background: #345440; }
+.globe-host { inset: 75px 0 48px; width: 100%; }
+.map-header { inset: 85px auto auto 24px; }
+.map-filters { flex-wrap: wrap; max-width: 180px; border-radius: 14px; gap: 3px; padding: 6px; }
+.map-filters button { font-size: 12px; padding: 7px 10px; }
+.map-controls { right: 24px; bottom: 85px; gap: 8px; }
+.map-controls .icon-btn { width: 38px; height: 38px; }
+.map-footer { inset: auto 70px 21px; gap: 11px; }
+.map-legend { gap: 16px; }
+.map-legend button { font-size: 12px; gap: 6px; }
+.map-legend i { width: 7px; height: 7px; }
+.map-help { font-size: 11px; }
+.map-expanded, .map-expanded body { overflow: hidden; }
+.map-expanded .hero-grid { animation: none; }
+.map-expanded .map-panel { position: fixed; inset: 0; width: 100%; height: 100dvh; max-height: none; border: 0; border-radius: 0; z-index: 100; }
+.map-expanded .globe-host { touch-action: none; }
+.toast { z-index: 110; }
+.stats-grid { margin: 22px 0 32px; border-color: var(--line); }
+.stat-card + .stat-card { border-color: var(--line); }
+.stat-top { font-size: 14px; color: var(--muted); }
+.stat-detail, .stat-value small { font-size: 12px; color: var(--muted); }
+.stat-value { font-size: 54px; }
+.stat-progress { background: var(--line); }
+.overview-row { gap: 22px; }
+.trip-panel { background: var(--surface); border-color: var(--line); padding: 22px; }
+.trip-panel-header > span, .eyebrow, .section-head .eyebrow, .memory-spotlight > .eyebrow { font-size: 12px; letter-spacing: .08em; }
+.trip-meta, .trip-stop small, .more-stops, .trip-count, .trip-count small, .trip-cover-text > span { font-size: 12px; }
+.trip-stop strong, .trip-open, .replay-btn { font-size: 14px; }
+.trip-stop { padding-block: 7px; }
+.trip-meta { border-color: var(--line); }
+.trip-open { padding: 9px 12px; }
+.trip-count { flex-wrap: wrap; gap: 5px; margin-top: 12px; }
+.trip-cover { min-height: 240px; }
+.status-pill { font-size: 11px; }
+.memory-spotlight { padding: 25px; }
+.spotlight-copy p, .empty-memory p, .empty-trip p, .memory-copy p { font-size: 14px; line-height: 1.75; }
+.spotlight-copy .text-btn, .text-btn, .section-head > .btn { font-size: 14px; }
+.wish-card small, .atlas-footer .text-btn { font-size: 12px; }
+.wish-add { font-size: 14px; }
+.trip-card-route, .trip-card-values, .trip-status { font-size: 12px; }
+.trip-card-route { letter-spacing: .04em; }
+.trip-card-values { border-color: var(--line); }
+.dialog { background: var(--surface); border-color: var(--line); }
+.dialog-header { background: var(--surface); border-color: var(--line); }
+.dialog-intro, .blank-note { font-size: 16px; }
+.stack-form > label, .form-grid > label, legend { font-size: 14px; color: var(--muted); }
+input:not([type=radio], [type=checkbox], [type=file]), select, textarea { background: var(--input); border-color: var(--line); }
+.dialog .stack-form input, .dialog .stack-form select, .dialog .stack-form textarea,
+.dialog-search input, .trip-editor input:not([type=checkbox], [type=file]), .trip-editor select,
+.trip-editor textarea, .trip-inline-form input, .trip-inline-form select { font-size: 16px; color-scheme: inherit; }
+.segmented span, .place-row b, .trip-tabs button, .trip-check, .trip-day-body > p { font-size: 14px; }
+.place-row small, .memory-meta, .achievement p, .achievement small, .trip-day-heading small,
+.trip-filters label, .trip-editor-grid label, .trip-inline-form label, .trip-totals small,
+.journey-day, .journey-state, .journey-tour { font-size: 12px; }
+.journey-player { right: 77px; }
+.btn-primary, .trip-button--primary { color: var(--on-accent); background: var(--accent); }
+.btn-primary:hover, .trip-button--primary:hover { color: var(--on-accent); background: var(--accent-hover); border-color: var(--accent-hover); }
+[data-theme="dark"] .nav-item, [data-theme="dark"] .nav-item svg,
+[data-theme="dark"] .breadcrumb, [data-theme="dark"] .breadcrumb strong,
+[data-theme="dark"] .profile-card small, [data-theme="dark"] .search-trigger,
+[data-theme="dark"] .trip-meta, [data-theme="dark"] .trip-stop small,
+[data-theme="dark"] .trip-count, [data-theme="dark"] .trip-panel-header > span,
+[data-theme="dark"] .eyebrow, [data-theme="dark"] .spotlight-copy p,
+[data-theme="dark"] .wish-card small, [data-theme="dark"] .atlas-footer,
+[data-theme="dark"] .trip-card-route, [data-theme="dark"] .trip-card-values,
+[data-theme="dark"] .memory-copy p, [data-theme="dark"] .place-row,
+[data-theme="dark"] .achievement p, [data-theme="dark"] .achievement small { color: var(--muted); }
+[data-theme="dark"] .nav-item.selected, [data-theme="dark"] .nav-item:hover,
+[data-theme="dark"] .btn-secondary, [data-theme="dark"] .trip-open,
+[data-theme="dark"] .segmented span, [data-theme="dark"] .trip-tabs,
+[data-theme="dark"] .file-box, [data-theme="dark"] .wish-drop,
+[data-theme="dark"] .trip-totals > div, [data-theme="dark"] .trip-day-badge,
+[data-theme="dark"] .achievement > div { background: var(--soft); border-color: var(--line); color: var(--text); }
+[data-theme="dark"] .nav-item.selected svg, [data-theme="dark"] .text-btn,
+[data-theme="dark"] .replay-btn, [data-theme="dark"] .wish-add,
+[data-theme="dark"] .me-value { color: var(--accent); }
+[data-theme="dark"] .her-value, [data-theme="dark"] .trip-count b { color: #deb18c; }
+[data-theme="dark"] .memory-spotlight { background: #23352b; border-color: var(--line); }
+[data-theme="dark"] .wish-card, [data-theme="dark"] .place-row,
+[data-theme="dark"] .achievement, [data-theme="dark"] .dialog-body .memory-card,
+[data-theme="dark"] .trip-city-suggestions, [data-theme="dark"] .trip-day[open] { background: var(--surface); border-color: var(--line); }
+[data-theme="dark"] .place-row b, [data-theme="dark"] .trip-attraction { color: var(--text); }
+[data-theme="dark"] .place-row:hover, [data-theme="dark"] .wish-card:hover,
+[data-theme="dark"] .wish-add:hover, [data-theme="dark"] .btn-secondary:hover,
+[data-theme="dark"] .trip-button--plain:hover, [data-theme="dark"] .trip-table tbody tr:nth-child(even),
+[data-theme="dark"] .trip-checklist li:has(input:checked), [data-theme="dark"] .place-flag { background: var(--soft); border-color: var(--line); }
+[data-theme="dark"] .segmented input:checked + span,
+[data-theme="dark"] .trip-tabs button[aria-selected="true"] { background: #3a5039; color: #e3edcc; border-color: #849a6c; }
+[data-theme="dark"] .trip-tabs button { color: var(--muted); }
+[data-theme="dark"] .trip-assignee { color: var(--text); }
+[data-theme="dark"] .trip-button--danger { background: #452b28; color: #f0b7a1; border-color: #765046; }
+[data-theme="dark"] .trip-table tbody tr:hover { background: #304637; }
+[data-theme="dark"] .profile-card, [data-theme="dark"] .atlas-footer,
+[data-theme="dark"] .dialog-separator, [data-theme="dark"] .memory-card,
+[data-theme="dark"] .memory-previews > div, [data-theme="dark"] .trip-table th,
+[data-theme="dark"] .trip-table td, [data-theme="dark"] .search-trigger { border-color: var(--line); }
+[data-theme="dark"] .topbar .icon-btn { border-color: var(--line); color: var(--muted); }
+[data-theme="dark"] .icon-btn:hover, [data-theme="dark"] .search-trigger:hover { background: var(--soft); color: var(--text); }
+[data-theme="dark"] .avatar-stack .avatar { box-shadow: 0 0 0 2px var(--sidebar); }
+[data-theme="dark"] .polaroid { color: #263e35; }
+@media(max-width:1200px) {
+  .overview-row { grid-template-columns: 1fr; }
+  .trip-panel { grid-template-columns: 42% 1fr; }
+  .memory-spotlight { grid-template-columns: 180px 1fr; }
+  .stat-card { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+  .stat-value { margin-top: 2px; }
+  .nav-item { font-size: 13px; }
+}
+@media(max-width:700px) {
+  .dashboard { padding: 14px 12px 20px; }
+  .topbar { padding-inline: 12px; }
+  .theme-toggle { padding: 8px; min-height: 36px; }
+  .theme-toggle span { display: none; }
+  .atlas-toolbar { inset: 17px 15px auto; flex-wrap: wrap; gap: 12px; }
+  .atlas-title h1 { font-size: 32px; }
+  .atlas-actions { width: 100%; gap: 7px; }
+  .atlas-actions .btn { padding: 8px 10px; font-size: 12px; }
+  .atlas-actions .hero-primary { flex: 1; }
+  .map-panel { height: 620px; border-radius: 17px; }
+  .globe-host { inset: 174px 0 50px; }
+  .map-header { inset: 135px 12px auto; display: flex; justify-content: center; }
+  .map-filters { max-width: 100%; flex-wrap: nowrap; border-radius: 25px; padding: 4px; }
+  .map-filters button { font-size: 12px; padding: 6px 8px; }
+  .map-controls { right: 12px; bottom: 65px; gap: 6px; }
+  .map-controls .icon-btn { width: 34px; height: 34px; }
+  .map-controls .icon-btn svg { width: 18px; }
+  .map-footer { inset: auto 12px 18px; }
+  .map-legend { gap: 9px; justify-content: center; }
+  .map-legend button { font-size: 11px; }
+  .stat-card { padding-inline: 9px; }
+  .stat-top { font-size: 12px; min-height: 34px; }
+  .stat-detail, .stat-value small { font-size: 11px; }
+  .stat-value { font-size: 39px; }
+  .trip-panel { grid-template-columns: 1fr; padding: 17px; }
+  .trip-cover { grid-row: auto; grid-column: 1; min-height: 245px; margin-bottom: 12px; }
+  .trip-stop { padding-block: 9px; }
+  .memory-spotlight { grid-template-columns: 38% 1fr; padding: 20px; gap: 18px; }
+  .polaroid img { height: 150px; }
+  .section-head > .btn { font-size: 12px; }
+  .wish-card small { font-size: 11px; }
+  .wish-add { font-size: 12px; }
+  .journey-player { right: 12px; bottom: 62px; width: calc(100% - 24px); }
+}
+@media(max-height:550px) and (min-width:701px) {
+  .map-expanded .atlas-toolbar { inset: 12px 18px auto; }
+  .map-expanded .globe-host { inset: 50px 0 25px; }
+  .map-expanded .map-footer { bottom: 8px; }
+  .map-expanded .map-help { display: none; }
+}

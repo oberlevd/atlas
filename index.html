@@ -4,6 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f5f3ec" />
+    <script>
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('vmeste-theme') === 'light' ? 'light' : 'dark';
+      } catch {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    </script>
     <meta name="description" content="Интерактивный глобус, маршруты и воспоминания о совместных путешествиях." />
     <link rel="icon" type="image/svg+xml" href="/mark.svg" />
     <title>Вместе — атлас на двоих</title>

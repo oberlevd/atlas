@@ -80,7 +80,7 @@ const surfaceFragment = `
     float facing = clamp(dot(normal, viewDirection), 0.0, 1.0);
     float diffuse = smoothstep(-0.24, 0.72, dot(terrainDirection, sun));
     vec3 palette = texture2D(atlas, vUv).rgb;
-    vec2 geographic = texture2D(geography, vUv).rg;
+    vec3 geographic = texture2D(geography, vUv).rgb;
     vec3 terrain = texture2D(relief, vUv).rgb;
     float height = dot(terrain, vec3(0.299, 0.587, 0.114));
     float reliefEdge = height - dot(texture2D(relief, vUv + vec2(0.00085, 0.00125)).rgb, vec3(0.299, 0.587, 0.114));
@@ -96,11 +96,13 @@ const surfaceFragment = `
     color += vec3(0.13, 0.19, 0.11) * land * reliefEdge * diffuse;
     color += vec3(0.075, 0.094, 0.078) * cloud * (0.25 + diffuse * 0.55);
     color += vec3(0.039, 0.115, 0.092) * rim * (0.3 + 0.7 * diffuse);
-    color += vec3(0.18, 0.21, 0.15) * geographic.g * 0.23;
     float specular = pow(max(dot(normal, normalize(viewDirection + sun)), 0.0), 36.0);
     color += vec3(0.055, 0.089, 0.061) * specular * (1.0 - land);
     color += vec3(0.10, 0.073, 0.030) * pow(diffuse, 4.0) * rim;
     color = mix(color, color * vec3(0.67, 0.79, 0.81) + vec3(0.002, 0.006, 0.006), night * 0.5);
+    // Two-tone boundaries remain legible across light terrain and adjacent visit colors.
+    color = mix(color, vec3(0.007, 0.025, 0.021), smoothstep(0.08, 0.8, geographic.b) * 0.9);
+    color = mix(color, vec3(0.43, 0.56, 0.43), smoothstep(0.08, 0.8, geographic.g) * 0.82);
     gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
   }
@@ -242,8 +244,14 @@ function drawAtlas(context, shapes, countries, filter, colors = COLORS) {
       context.fillStyle = land;
     }
     context.fill(shape.path, 'evenodd');
-    context.lineWidth = color ? 1.3 : 0.75;
-    context.strokeStyle = color ? color[0] : '#b3d4b344';
+  }
+  // Draw outlines after every fill so neighboring countries cannot cover their borders.
+  for (const shape of shapes) {
+    context.lineWidth = 3;
+    context.strokeStyle = '#0c2822';
+    context.stroke(shape.path);
+    context.lineWidth = 1.1;
+    context.strokeStyle = '#bfd0a7';
     context.stroke(shape.path);
   }
   context.beginPath();
@@ -277,10 +285,17 @@ function drawGeography(context, shapes, countries, filter) {
     const highlighted = Boolean(colorKey(record)) && matches(record, filter);
     context.fillStyle = highlighted ? '#ff0000' : '#660000';
     context.fill(shape.path, 'evenodd');
-    context.strokeStyle = highlighted ? '#ff7c00' : '#666000';
-    context.lineWidth = highlighted ? 1.05 : 0.65;
+  }
+  context.globalCompositeOperation = 'lighter';
+  for (const shape of shapes) {
+    context.strokeStyle = '#0000ff';
+    context.lineWidth = 3;
+    context.stroke(shape.path);
+    context.strokeStyle = '#00ff00';
+    context.lineWidth = 1.1;
     context.stroke(shape.path);
   }
+  context.globalCompositeOperation = 'source-over';
 }
 
 function starfield() {
