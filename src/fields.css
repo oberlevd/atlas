@@ -1,0 +1,33 @@
+.field-control, .date-popup button {
+  background: var(--input); color: var(--text); border: 1px solid var(--line); border-radius: 9px;
+}
+.field-control { text-align: left; min-height: 42px; padding: 8px 12px; }
+.field-control::after { content: '▦'; float: right; color: var(--muted); margin-left: 8px; }
+.date-popup { position: fixed; inset: auto; margin: 0; width: min(310px, calc(100vw - 16px)); padding: 12px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 38px #0005; }
+.date-nav, .date-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.date-popup button { min-height: 34px; padding: 4px 8px; }
+.date-popup button:hover { background: var(--soft); }
+.date-popup button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+.date-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 3px; margin: 10px 0; text-align: center; font-size: 13px; }
+.date-grid span { color: var(--muted); padding-block: 4px; }
+.date-grid button { padding: 0; }
+.dialog select { appearance: none; padding: 9px 31px 9px 12px; min-height: 42px; border-radius: 9px; background-color: var(--input); background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: right 15px center, right 10px center; background-size: 5px 5px; background-repeat: no-repeat; }
+.rating-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.rating-options label { position: relative; cursor: pointer; }
+.rating-options input { position: absolute; opacity: 0; }
+.rating-options span { display: block; padding: 8px 10px; background: var(--input); border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+.rating-options input:checked + span { background: var(--accent); color: var(--on-accent); }
+.rating-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 3px; }
+.wish-result { display:flex; align-items:center; justify-content:space-between; gap:8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 9px; background:var(--input); cursor:grab; }
+.wish-result:active { cursor:grabbing; }
+.sound-field { display: grid; gap: 6px; max-width: 290px; color: var(--muted); font-size: 14px; }
+.wish-result [data-wish-grip] { flex: 1; padding-block: 8px; touch-action: none; user-select: none; }
+.wish-ghost { position: fixed; z-index: 20; pointer-events: none; transform: translate(10px, 10px); background: var(--surface); color: var(--text); border: 1px solid var(--accent); border-radius: 9px; padding: 8px 12px; box-shadow: 0 8px 24px #0005; }
+@supports (appearance: base-select) {
+  .dialog select, .dialog select::picker(select) { appearance: base-select; }
+  .dialog select { background-image: none; padding-inline: 12px; }
+  .dialog select::picker(select) { margin-block: 5px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 8px 26px #0004; }
+  .dialog select option { padding: 8px 10px; border-radius: 6px; }
+  .dialog select option:hover, .dialog select option:focus { background: var(--soft); }
+  .dialog select option:checked { font-weight: 750; }
+}

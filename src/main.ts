@@ -1,3 +1,6 @@
+import type { CountryRecord } from './data';
+import { enhanceFields, ratingField } from './fields';
+import { createAmbient, soundscapes } from './ambient';
 
 import '@fontsource-variable/manrope';
 import '@fontsource/cormorant-garamond/cyrillic-500.css';
@@ -5,14 +8,14 @@ import '@fontsource/cormorant-garamond/latin-500.css';
 import '@fontsource/cormorant-garamond/cyrillic-500-italic.css';
 import '@fontsource/cormorant-garamond/latin-500-italic.css';
 import './style.css';
-import { countryCatalog, getCountry, searchCities, searchPlaces, createDemoState, createEmptyState } from './data.js';
-import { icon } from './icons.js';
-import { mountTrips } from './trips.js';
-import { createJourneyPlayer } from './journey.js';
-import { createMapView } from './map-view.js';
+import { countryCatalog, getCountry, searchCities, searchPlaces, createDemoState, createEmptyState } from './data';
+import { icon } from './icons';
+import { mountTrips } from './trips';
+import { createJourneyPlayer } from './journey';
+import { createMapView } from './map-view';
 import './themes.css';
 
-const root = document.querySelector('#app');
+const root = document.querySelector<HTMLElement>('#app');
 const ITEM = 'vmeste-atlas';
 const DAY = 86400000;
 const labels = { visited: 'Побывали', wish: 'Хотим', planned: 'В планах' };
@@ -29,7 +32,7 @@ const dateValue = (value) => value ? new Date(`${value}T00:00:00Z`).getTime() : 
 const today = () => dateValue(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }));
 const daysUntil = value => Math.max(0, Math.ceil((dateValue(value) - today()) / DAY));
 const daysTogether = value => Math.max(0, Math.floor((today() - dateValue(value)) / DAY));
-const formatDate = (value, options = { day: 'numeric', month: 'short' }) => Number.isFinite(dateValue(value)) ? new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', ...options }).format(dateValue(value)) : 'Без даты';
+const formatDate = (value, options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }) => Number.isFinite(dateValue(value)) ? new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', ...options }).format(dateValue(value)) : 'Без даты';
 const formatMoney = (value, currency = 'RUB') => new Intl.NumberFormat('ru-RU', { style: 'currency', currency, maximumFractionDigits: 0 }).format(Number(value) || 0);
 const dayWord = (n) => n % 100 >= 11 && n % 100 <= 14 ? 'дней' : n % 10 === 1 ? 'день' : n % 10 >= 2 && n % 10 <= 4 ? 'дня' : 'дней';
 const countryWord = (n) => n % 100 >= 11 && n % 100 <= 14 ? 'стран' : n % 10 === 1 ? 'страна' : n % 10 >= 2 && n % 10 <= 4 ? 'страны' : 'стран';
@@ -55,7 +58,7 @@ let mood = state.mood || 'night';
 let globe;
 let foundCity;
 let toastTimer;
-let audio;
+const ambient = createAmbient();
 let lastFocus;
 let journey;
 let mapView;
@@ -173,7 +176,7 @@ root.innerHTML = `
   <input type="file" id="backup-file" accept="application/json,.json" hidden>
 `;
 
-const dialog = root.querySelector('#dialog');
+const dialog = root.querySelector<HTMLDialogElement>('#dialog');
 const globeHost = root.querySelector('#globe-host');
 mapView = createMapView(root.querySelector('#map-panel'), {
   onChange(expanded) {
@@ -186,14 +189,14 @@ mapView = createMapView(root.querySelector('#map-panel'), {
 
 function applyTheme() {
   document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#101b19' : '#f5f3ec';
+  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]').content = theme === 'dark' ? '#101b19' : '#f5f3ec';
   try { localStorage.setItem('vmeste-theme', theme); } catch {}
   const button = root.querySelector('.theme-toggle');
   button.innerHTML = `${icon(theme === 'dark' ? 'sun' : 'moon', 18)}<span>${theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}</span>`;
   button.setAttribute('aria-label', theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему');
 }
 function section(name) {
-  for (const button of root.querySelectorAll('.nav-item')) {
+  for (const button of root.querySelectorAll<HTMLElement>('.nav-item')) {
     const selected = name === button.dataset.action;
     button.classList.toggle('selected', selected);
     if (selected) button.setAttribute('aria-current', 'page');
@@ -201,14 +204,15 @@ function section(name) {
   }
 }
 
-function openDialog({ title, body, wide, onMount }) {
+function openDialog({ title, body, wide, onMount }: { title: string; body: string; wide?: boolean; onMount?: (element: HTMLElement) => void }) {
   journey?.stop();
   if (!dialog.open) lastFocus = document.activeElement;
   dialog.className = `dialog ${wide ? 'dialog-wide' : ''}`;
   dialog.innerHTML = `<header class="dialog-header"><h2 id="dialog-title">${escape(title)}</h2>${roundButton('close', 'Закрыть', 'close-dialog')}</header><div class="dialog-body">${body}</div>`;
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
-  const content = dialog.querySelector('.dialog-body');
+  const content = dialog.querySelector<HTMLElement>('.dialog-body');
+  enhanceFields(content);
   onMount?.(content);
   return content;
 }
@@ -365,7 +369,7 @@ function render() {
 function placeRows(items) {
   if (!items.length) return '<p class="blank-note">Совпадений нет. Попробуйте другое название.</p>';
   return items.map(item => `
-    <button type="button" class="place-row" data-place="${escape(item.kind === 'city' ? item.id : item.code)}" data-kind="${item.kind}" draggable="${item.kind !== 'city'}">
+    <button type="button" class="place-row" data-place="${escape(item.kind === 'city' ? item.id : item.code)}" data-kind="${item.kind}" >
       <span class="place-flag">${item.kind === 'city' ? icon('mapPin', 20) : item.flag}</span>
       <span><b>${escape(item.name)}</b><small>${item.kind === 'city' ? escape(getCountry(item.country)?.name || '') : 'Страна или территория'}</small></span>${icon('chevron', 17)}
     </button>`).join('');
@@ -412,7 +416,7 @@ function countryDialog(countryInput) {
     onMount(content) {
       content.querySelector('form').addEventListener('submit', event => {
         event.preventDefault();
-        const data = new FormData(event.currentTarget);
+        const data = new FormData(event.currentTarget as HTMLFormElement);
         update(currentState => {
           currentState.countries[country.code] = { ...currentState.countries[country.code], status: data.get('status'), who: data.get('who'), memories: photos };
         });
@@ -436,7 +440,7 @@ function memoryCard(memory, country) {
   </article>`;
 }
 function memoriesDialog() {
-  const entries = Object.entries(state.countries).flatMap(([code, record]) => (record.memories ?? []).map(memory => [memory, getCountry(code)])).filter(([, country]) => country).sort(([first], [second]) => (second.date || '').localeCompare(first.date || ''));
+  const entries = Object.entries(state.countries).flatMap(([code, record]) => (record.memories ?? []).map(memory => [memory, getCountry(code)] as const)).filter(([, country]) => country).sort(([first], [second]) => (second.date || '').localeCompare(first.date || ''));
   openDialog({ title: 'Воспоминания', wide: true, body: `
     <div class="inline-heading"><p class="dialog-intro">Фото и истории из поездок.</p><button type="button" class="btn btn-primary" data-action="mark">${icon('plus', 17)} Выбрать страну</button></div>
     <div class="memory-grid">${entries.length ? entries.map(([memory, country]) => memoryCard(memory, country)).join('') : '<p class="blank-note">Здесь появятся ваши первые воспоминания.</p>'}</div>` });
@@ -463,7 +467,7 @@ function editMemory(code, id) {
       <label>Название<input name="title" required maxlength="100" value="${escape(old?.title || '')}"></label>
       <div class="form-grid"><label>Город<input name="city" list="memory-cities" maxlength="90" value="${escape(old?.city || '')}"><datalist id="memory-cities"></datalist></label><label>Дата<input name="date" type="date" value="${escape(old?.date || '')}"></label></div>
       <label>История<textarea name="text" rows="4" maxlength="3000">${escape(old?.text || '')}</textarea></label>
-      <label>Оценка<select name="rating"><option value="0">Без оценки</option>${[5,4,3,2,1].map(num => `<option value="${num}" ${num === old?.rating ? 'selected' : ''}>${'★'.repeat(num)}</option>`).join('')}</select></label>
+      ${ratingField(old?.rating || 0)}
       <label class="file-box">${icon('image', 18)} Добавить фотографии<input name="photos" type="file" accept="image/*" multiple></label>
       <div class="memory-previews"></div>
       <div class="dialog-actions left"><button type="submit" class="btn btn-primary">Сохранить</button><button type="button" class="btn btn-secondary" data-country="${code}">Назад</button>${old ? '<button type="button" class="btn btn-quiet" data-remove-memory>Удалить</button>' : ''}</div>
@@ -473,26 +477,27 @@ function editMemory(code, id) {
         content.querySelector('.memory-previews').innerHTML = photos.map((photo, index) => `<div><img src="${safePhoto(photo.src)}" alt=""><label class="visually-hidden" for="caption-${index}">Подпись к фото ${index + 1}</label><input id="caption-${index}" data-caption="${index}" placeholder="Подпись" value="${escape(photo.caption || '')}"><button type="button" class="text-btn" data-remove-photo="${index}">Убрать</button></div>`).join('');
       };
       refreshPreviews();
-      form.elements.city.addEventListener('input', () => {
-        const cities = searchCities(form.elements.city.value).filter(item => item.country === code);
+      (form.elements.namedItem('city') as HTMLInputElement).addEventListener('input', () => {
+        const cities = searchCities((form.elements.namedItem('city') as HTMLInputElement).value).filter(item => item.country === code);
         content.querySelector('datalist').innerHTML = cities.slice(0, 12).map(item => `<option value="${escape(item.name)}"></option>`).join('');
       });
       form.addEventListener('input', event => {
-        if (event.target.matches('[data-caption]')) photos[Number(event.target.dataset.caption)].caption = event.target.value;
+        const input = event.target as HTMLInputElement;
+        if (input.matches('[data-caption]')) photos[Number(input.dataset.caption)].caption = input.value;
       });
       form.addEventListener('click', event => {
-        const remove = event.target.closest('[data-remove-photo]');
+        const remove = (event.target as Element).closest<HTMLElement>('[data-remove-photo]');
         if (!remove) return;
         photos.splice(Number(remove.dataset.removePhoto), 1);
         refreshPreviews();
       });
-      form.elements.photos.addEventListener('change', async () => {
-        const submit = form.querySelector('[type="submit"]');
+      (form.elements.namedItem('photos') as HTMLInputElement).addEventListener('change', async () => {
+        const submit = form.querySelector<HTMLButtonElement>('[type="submit"]');
         submit.disabled = true;
-        for (const file of form.elements.photos.files) {
+        for (const file of (form.elements.namedItem('photos') as HTMLInputElement).files) {
           try { photos.push({ src: await imageToData(file), caption: '' }); } catch { notify('Не удалось открыть файл ' + file.name); }
         }
-        form.elements.photos.value = '';
+        (form.elements.namedItem('photos') as HTMLInputElement).value = '';
         submit.disabled = false;
         refreshPreviews();
       });
@@ -520,28 +525,74 @@ function editMemory(code, id) {
 function wishDialog() {
   const places = Object.entries(state.countries).filter(([, item]) => item.status === 'wish' || item.status === 'planned').map(([code, record]) => ({ ...getCountry(code), ...record })).filter(item => item.code);
   openDialog({ title: 'Карта желаний', body: `
-    <p class="dialog-intro">Найдите страну и перетащите её в список желаний или нажмите на её название.</p>
+    <p class="dialog-intro">Найдите страну и перетащите её в список желаний или нажмите кнопку добавления.</p>
     <div class="wish-drop" id="wish-drop">${icon('heart', 22)}<span>Перетащите страну сюда</span></div>
     <label class="dialog-search">${icon('search', 19)}<input type="search" placeholder="Найти страну" aria-label="Найти страну"></label><div class="place-results wish-search"></div>
     <div class="dialog-separator"></div>
     <div class="wish-list">${places.length ? places.map(item => `<button type="button" class="place-row" data-country="${item.code}"><span class="place-flag">${item.flag}</span><span><b>${escape(item.name)}</b><small>${labels[item.status]}</small></span>${icon('chevron', 17)}</button>`).join('') : '<p class="blank-note">Список желаний пуст.</p>'}</div>
     <div class="dialog-actions"><button class="btn btn-secondary" data-action="show-wishes">${icon('globe', 18)} Показать на глобусе</button></div>`, onMount(content) {
-      const input = content.querySelector('input');
+      const input = content.querySelector<HTMLInputElement>('input');
       const search = content.querySelector('.wish-search');
-      input.addEventListener('input', () => {
-        search.innerHTML = input.value ? placeRows(searchPlaces(input.value).filter(item => item.kind === 'country').slice(0, 7)) : '';
-      });
-      const drop = content.querySelector('#wish-drop');
-      drop.addEventListener('dragover', event => { event.preventDefault(); drop.classList.add('hover'); });
-      drop.addEventListener('dragleave', () => drop.classList.remove('hover'));
-      drop.addEventListener('drop', event => {
-        event.preventDefault();
-        drop.classList.remove('hover');
-        const country = getCountry(event.dataTransfer.getData('text/plain'));
+      const drop = content.querySelector<HTMLElement>('#wish-drop');
+      function paint() {
+        search.innerHTML = searchPlaces(input.value).filter(item => item.kind === 'country').slice(0, 7).map(country =>
+          `<div class="wish-result" data-drag-country="${country.code}"><span data-wish-grip title="Перетащить страну">⠿ ${country.flag} ${escape(country.name)}</span><button type="button" class="btn btn-secondary" data-add-wish="${country.code}" aria-label="Добавить ${escape(country.name)}">${icon('plus', 16)}</button></div>`).join('');
+      }
+      function add(code: string) {
+        const country = getCountry(code);
         if (!country) return;
-        update(data => { data.countries[country.code] = { ...data.countries[country.code], status: 'wish', who: 'both' }; });
+        const previous = state.countries[country.code];
+        if (previous?.status === 'visited' || previous?.status === 'planned') {
+          notify('У страны уже есть отметка. Измените её в карточке страны.');
+          return;
+        }
+        update(data => { data.countries[country.code] = { ...previous, status: 'wish', who: 'both' }; });
         wishDialog();
-        notify('Страна добавлена в список желаний');
+        notify(`${country.name} добавлена в список желаний`);
+      }
+      input.addEventListener('input', paint);
+      paint();
+      search.addEventListener('click', event => {
+        const button = (event.target as Element).closest<HTMLElement>('[data-add-wish]');
+        if (button) add(button.dataset.addWish);
+      });
+      search.addEventListener('pointerdown', (event: PointerEvent) => {
+        const grip = (event.target as Element).closest<HTMLElement>('[data-wish-grip]');
+        if (!grip || event.button !== 0) return;
+        event.preventDefault();
+        const code = grip.parentElement.dataset.dragCountry;
+        const { pointerId, clientX, clientY } = event;
+        grip.setPointerCapture(pointerId);
+        let ghost: HTMLElement;
+        const listeners = new AbortController();
+        const options = { signal: listeners.signal };
+        const overDrop = (e: PointerEvent) => {
+          const bounds = drop.getBoundingClientRect();
+          return e.clientX >= bounds.left && e.clientX <= bounds.right &&
+            e.clientY >= bounds.top && e.clientY <= bounds.bottom;
+        };
+        grip.addEventListener('pointermove', e => {
+          if (!ghost && Math.hypot(e.clientX - clientX, e.clientY - clientY) < 5) return;
+          if (!ghost) {
+            ghost = document.createElement('span');
+            ghost.className = 'wish-ghost';
+            ghost.textContent = grip.textContent;
+            content.append(ghost);
+          }
+          ghost.style.left = e.clientX + 'px';
+          ghost.style.top = e.clientY + 'px';
+          drop.classList.toggle('hover', overDrop(e));
+        }, options);
+        const finish = (e: PointerEvent) => {
+          const accepted = ghost && e.type === 'pointerup' && overDrop(e);
+          listeners.abort();
+          ghost?.remove();
+          drop.classList.remove('hover');
+          if (accepted) add(code);
+        };
+        grip.addEventListener('pointerup', finish, options);
+        grip.addEventListener('pointercancel', finish, options);
+        grip.addEventListener('lostpointercapture', finish, options);
       });
     }
   });
@@ -573,16 +624,20 @@ function settingsDialog() {
       <div class="dialog-actions left"><button type="submit" class="btn btn-primary">Сохранить профиль</button></div>
     </form>
     <div class="dialog-separator"></div>
-    <div class="inline-heading"><div><h3>Атмосферный звук</h3><p>Фоновый эмбиент и звук отметки.</p></div><button type="button" class="btn btn-secondary" data-action="audio">${icon('music', 17)} ${audio?.context.state === 'running' ? 'Выключить' : 'Включить'}</button></div>
+    <div class="inline-heading"><div><h3>Атмосферный звук</h3><p>Фоновый эмбиент и звук отметки.</p></div><button type="button" class="btn btn-secondary" data-action="audio">${icon('music', 17)} ${ambient.playing ? 'Выключить' : 'Включить'}</button></div>
+    <label class="sound-field">Звуковой фон<select id="soundscape">${Object.entries(soundscapes).map(([key, title]) => `<option value="${key}" ${key === ambient.preset ? 'selected' : ''}>${title}</option>`).join('')}</select></label>
     <div class="dialog-separator"></div>
     <h3>Резервная копия</h3><p class="dialog-intro">Атлас хранится в этом браузере. Скачайте JSON, чтобы перенести страны, маршруты и загруженные фото на другое устройство.</p>
     <div class="dialog-actions left"><button type="button" class="btn btn-secondary" data-action="export">${icon('download', 17)} Скачать JSON</button><button type="button" class="btn btn-secondary" data-action="import">${icon('upload', 17)} Загрузить JSON</button></div>
     ${state.demo ? `<div class="dialog-separator"></div><div class="inline-heading"><div><h3>Демо-данные</h3><p>Начните с чистого атласа.</p></div><button type="button" class="btn btn-quiet" data-action="clear-demo">Очистить демо</button></div>` : ''}`, onMount(content) {
+      content.querySelector<HTMLSelectElement>('#soundscape').addEventListener('change', event => {
+        ambient.select((event.currentTarget as HTMLSelectElement).value);
+      });
       content.querySelector('form').addEventListener('submit', event => {
         event.preventDefault();
-        const incoming = new FormData(event.currentTarget);
+        const incoming = new FormData(event.currentTarget as HTMLFormElement);
         if (!String(incoming.get('me')).trim() || !String(incoming.get('her')).trim()) return;
-        update(data => { data.profile = Object.fromEntries([...incoming.entries()].map(([key, value]) => [key, value.trim()])); });
+        update(data => { data.profile = Object.fromEntries([...incoming.entries()].map(([key, value]) => [key, String(value).trim()])); });
         notify('Настройки сохранены');
         closeDialog();
       });
@@ -606,7 +661,7 @@ function validateBackup(data) {
   const coordinate = value => value == null || Number.isFinite(value);
   if (data?.version !== 1 || !Array.isArray(data.tours) || !data.countries || Array.isArray(data.countries) || typeof data.countries !== 'object') return false;
   if (!data.profile || !['me','her'].every(key => typeof data.profile[key] === 'string' && data.profile[key].trim()) || !isDate(data.profile.since) || !isColor(data.profile.meColor) || !isColor(data.profile.herColor)) return false;
-  const recordsValid = Object.entries(data.countries).every(([code, item]) => {
+  const recordsValid = Object.entries(data.countries as Record<string, CountryRecord>).every(([code, item]) => {
     if (getCountry(code)?.code !== code || !item) return false;
     const hasMark = Object.hasOwn(labels, item.status) && Object.hasOwn(placeLabels, item.who);
     if (!hasMark && (item.status != null || item.who != null || !item.memories?.length)) return false;
@@ -623,9 +678,9 @@ function validateBackup(data) {
   });
   return recordsValid && toursValid;
 }
-root.querySelector('#backup-file').addEventListener('change', async event => {
-  const file = event.currentTarget.files[0];
-  event.currentTarget.value = '';
+root.querySelector<HTMLInputElement>('#backup-file').addEventListener('change', async event => {
+  const file = (event.currentTarget as HTMLInputElement).files[0];
+  (event.currentTarget as HTMLInputElement).value = '';
   if (!file) return;
   try {
     const candidate = JSON.parse(await file.text());
@@ -648,7 +703,7 @@ function clearDemo() {
     content.querySelector('#clear-confirm').addEventListener('click', () => {
       const demo = createDemoState();
       const clean = createEmptyState();
-      const countries = {};
+      const countries: Record<string, CountryRecord> = {};
       for (const [code, record] of Object.entries(state.countries)) {
         const initial = demo.countries[code];
         if (!initial) { countries[code] = record; continue; }
@@ -665,28 +720,15 @@ function clearDemo() {
 }
 
 async function toggleAudio() {
-  if (!window.AudioContext) { notify('Звук недоступен в этом браузере'); return; }
   try {
-    if (!audio) {
-      const context = new AudioContext();
-      const gain = context.createGain();
-      gain.gain.value = 0.028;
-      gain.connect(context.destination);
-      for (const [frequency, detune] of [[55, 1], [82.4, -6], [110, 8]]) {
-        const wave = context.createOscillator();
-        wave.type = 'sine'; wave.frequency.value = frequency; wave.detune.value = detune;
-        wave.connect(gain); wave.start();
-      }
-      audio = { context };
-      await context.resume();
-    } else if (audio.context.state === 'running') await audio.context.suspend();
-    else await audio.context.resume();
+    await ambient.toggle();
     settingsDialog();
+    dialog.querySelector<HTMLElement>('[data-action="audio"]')?.focus();
   } catch { notify('Не удалось включить звук'); }
 }
 function chime() {
-  if (audio?.context.state !== 'running') return;
-  const { context } = audio;
+  const context = ambient.context;
+  if (!ambient.playing || !context) return;
   const wave = context.createOscillator();
   const gain = context.createGain();
   wave.frequency.value = 587;
@@ -704,12 +746,8 @@ function discoverCountry() {
   setTimeout(() => countryDialog(country), prefersReducedMotion.matches ? 20 : 600);
 }
 
-root.addEventListener('dragstart', event => {
-  const place = event.target.closest('[data-place][data-kind="country"]');
-  if (place) event.dataTransfer.setData('text/plain', place.dataset.place);
-});
 root.addEventListener('click', event => {
-  const button = event.target.closest('button');
+  const button = (event.target as Element).closest<HTMLElement>('button');
   if (!button) return;
   const data = button.dataset;
   if (data.filter) { filter = button.closest('.map-legend') && filter === data.filter ? 'all' : data.filter; render(); return; }
@@ -764,7 +802,7 @@ root.addEventListener('click', event => {
       journey.start();
     },
     'show-wishes': () => { filter = 'wish'; closeDialog(); render(); globe?.reset(); },
-    export: backup, import: () => root.querySelector('#backup-file').click(), 'clear-demo': clearDemo
+    export: backup, import: () => root.querySelector<HTMLInputElement>('#backup-file').click(), 'clear-demo': clearDemo
   };
   actions[data.action]?.();
 });
@@ -775,7 +813,7 @@ document.addEventListener('keydown', event => {
 });
 applyTheme();
 render();
-import('./globe.js').then(({ createGlobe }) => {
+import('./globe').then(({ createGlobe }) => {
   globe = createGlobe(globeHost, {
     onCountry(country) { globe?.focus(country.lat, country.lng); countryDialog(country); },
     onPoint(point) { pointDialog(point); }

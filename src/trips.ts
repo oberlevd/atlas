@@ -1,3 +1,4 @@
+import { enhanceFields } from './fields';
 import './trips.css';
 
 const STATUSES = {
@@ -101,7 +102,7 @@ function safeImage(src) {
   }
 }
 
-function photoFiles(files) {
+function photoFiles(files: ArrayLike<File>) {
   return Array.from(files || []).filter(file => /^image\//.test(file.type));
 }
 
@@ -134,7 +135,7 @@ export function mountTrips(_host, {
   const find = id => items(getState().tours).find(tour => String(tour.id) === String(id));
   const button = (label, attrs = '', symbol = '', style = 'secondary') => `<button class="trip-button trip-button--${style}" type="button" ${attrs}>${symbol ? icon(symbol) : ''}${E(label)}</button>`;
   const iconButton = (label, attrs, symbol) => `<button class="trip-icon-button" type="button" aria-label="${E(label)}" title="${E(label)}" ${attrs}>${icon(symbol)}</button>`;
-  const options = (entries, selected) => Object.entries(entries).map(([value, label]) => `<option value="${E(value)}"${value === selected ? ' selected' : ''}>${E(label)}</option>`).join('');
+  const options = (entries, selected?: string) => Object.entries(entries).map(([value, label]) => `<option value="${E(value)}"${value === selected ? ' selected' : ''}>${E(label)}</option>`).join('');
   const wrapEmpty = (symbol, title, description, action = '') => `<div class="trip-empty"><span>${icon(symbol, 24)}</span><strong>${E(title)}</strong><p>${E(description)}</p>${action}</div>`;
   const statusBadge = status => `<span class="trip-status trip-status--${E(status)}">${E(STATUSES[status] || STATUSES.dream)}</span>`;
   const galleryFor = trip => {
@@ -207,7 +208,7 @@ export function mountTrips(_host, {
       </div>`,
       onMount(root) {
         function render() {
-          const query = Object.fromEntries(Array.from(root.querySelectorAll('[data-filter]'), input => [input.dataset.filter, input.value]));
+          const query = Object.fromEntries(Array.from(root.querySelectorAll('[data-filter]') as NodeListOf<HTMLInputElement | HTMLSelectElement>, input => [input.dataset.filter, input.value]));
           const allTours = items(getState().tours);
           const trips = allTours.filter(trip =>
             (!query.status || trip.status === query.status)
@@ -370,6 +371,7 @@ export function mountTrips(_host, {
           if (!trip) return;
           selectTab(root, panel, 'trip', tab);
           panel.innerHTML = renderTab[tab](trip, openStops);
+          enhanceFields(panel);
         }
         function change(mutate) {
           rememberStops();
@@ -472,7 +474,7 @@ export function mountTrips(_host, {
     });
   }
 
-  function lightbox(list, initialIndex = 0, back) {
+  function lightbox(list, initialIndex = 0, back?: () => void) {
     const photos = photosOf(list);
     if (!photos.length) return;
     let index = Math.max(0, Math.min(initialIndex, photos.length - 1));
@@ -520,7 +522,7 @@ export function mountTrips(_host, {
     description: '', visited: false, photos: [], attractions: [], expenses: [],
   });
 
-  function edit(id, initialTab = 'info') {
+  function edit(id?, initialTab = 'info') {
     const existing = id == null ? null : find(id);
     const draft = existing ? structuredClone(existing) : {
       id: uid(), title: '', description: '', status: 'dream', priority: 'want', startDate: '', endDate: '',
@@ -659,6 +661,7 @@ export function mountTrips(_host, {
           searchVersion++;
           selectTab(form, panel, 'editor', tab);
           panel.innerHTML = renderTab[tab]();
+          enhanceFields(panel);
         }
 
         function cityBox(input) {
@@ -879,7 +882,7 @@ export function mountTrips(_host, {
           return (!hasCoordinate(point.lat) && !hasCoordinate(point.lng)) || canFocus(point);
         }
 
-        function fail(section, messageText, selector, stop) {
+        function fail(section, messageText, selector, stop?) {
           tab = section;
           if (stop) openDays.add(stop.id);
           render();

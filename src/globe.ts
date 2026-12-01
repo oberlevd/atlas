@@ -1,7 +1,8 @@
+import type { CountryRecord } from './data';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { feature } from 'topojson-client';
-import { getCountry } from './data.js';
+import { getCountry } from './data';
 
 const DEG = Math.PI / 180;
 const MAP_WIDTH = 4096;
@@ -294,7 +295,7 @@ function drawGeography(context, shapes, countries, filter) {
 function starfield() {
   const positions = [];
   const colors = [];
-  const count = 450;
+  const count = 2400;
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
   for (let index = 0; index < count; index += 1) {
     const y = 1 - (index + 0.5) / count * 2;
@@ -302,12 +303,12 @@ function starfield() {
     const angle = goldenAngle * index;
     positions.push(Math.cos(angle) * radius * 9, y * 9, Math.sin(angle) * radius * 9);
     const brightness = 0.22 + ((index * 17) % 13) / 20;
-    colors.push(brightness * 0.82, brightness, brightness * 0.88);
+    colors.push(brightness * 0.74, brightness * 0.85, brightness);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const material = new THREE.PointsMaterial({ size: 0.026, vertexColors: true, transparent: true, opacity: 0.64, depthWrite: false });
+  const material = new THREE.PointsMaterial({ size: 0.021, vertexColors: true, transparent: true, opacity: 0.86, depthWrite: false });
   return new THREE.Points(geometry, material);
 }
 
@@ -352,7 +353,7 @@ function arcMaterial(time, color, offset) {
 function loadTexture(path, callback, onError = () => {}) {
   const initiate = () => new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}globe/${path}`, callback, undefined, onError);
   if ('requestIdleCallback' in window) return window.requestIdleCallback(initiate, { timeout: 1250 });
-  return window.setTimeout(initiate, 180);
+  return globalThis.setTimeout(initiate, 180);
 }
 
 function setupFallback(stage, source) {
@@ -450,7 +451,7 @@ function setupFallback(stage, source) {
   };
 }
 
-export function createGlobe(host, { onCountry, onPoint } = {}) {
+export function createGlobe(host, { onCountry, onPoint }: { onCountry?: (country) => void; onPoint?: (point) => void } = {}) {
   const stage = document.createElement('div');
   stage.className = 'atlas-globe-stage is-loading';
   stage.setAttribute('aria-busy', 'true');
@@ -520,8 +521,8 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
   let renderer;
   let fallback;
   const displayCanvas = canvas(1, 1);
-  const contextOptions = { alpha: true, antialias: true, powerPreference: 'high-performance' };
-  const context = displayCanvas.getContext('webgl2', contextOptions);
+  const contextOptions = { alpha: true, antialias: true, powerPreference: 'high-performance' as const };
+  const context = displayCanvas.getContext('webgl2', contextOptions) as WebGL2RenderingContext;
   if (context) {
     try {
       renderer = new THREE.WebGLRenderer({ canvas: displayCanvas, context, ...contextOptions });
@@ -560,7 +561,7 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
   let lastAction = performance.now();
   let isDragging = false;
   let pointerDown;
-  let latest = {};
+  let latest: { countries?: Record<string, CountryRecord>; route?: any[]; points?: any[]; filter?: string; colors?: { me?: string; her?: string } } = {};
   let shapeList = [];
   let byColor = new Map();
   let mapSignature = '';
@@ -606,7 +607,7 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
     return response.json();
   }).then((topology) => {
     if (disposed) return;
-    shapeList = feature(topology, topology.objects.countries).features.map(countryShape).filter(Boolean);
+    shapeList = feature(topology, topology.objects.countries as import("topojson-specification").GeometryCollection).features.map(countryShape).filter(Boolean);
     byColor = new Map(shapeList.map((shape) => [shape.pick, shape]));
     for (const shape of shapeList) {
       pickContext.fillStyle = shape.lookup;
@@ -650,7 +651,7 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
     });
   }
 
-  function addMarker(point, number) {
+  function addMarker(point, number?: number) {
     if (!Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return;
     const button = document.createElement('button');
     button.className = 'atlas-globe-point';
@@ -694,12 +695,12 @@ export function createGlobe(host, { onCountry, onPoint } = {}) {
   function clearPaths() {
     for (const mesh of [...paths.children]) {
       paths.remove(mesh);
-      mesh.geometry.dispose();
-      mesh.material.dispose();
+      (mesh as THREE.Line).geometry.dispose();
+      ((mesh as THREE.Line).material as THREE.Material).dispose();
     }
   }
 
-  function setData(data = {}) {
+  function setData(data: typeof latest = {}) {
     latest = data;
     const { countries = {}, route = [], points = [], filter = 'all', colors: profileColors } = data;
     colors = mapColors(profileColors);

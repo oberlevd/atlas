@@ -22,7 +22,7 @@ body { font-size: 16px; }
 .theme-toggle { background: var(--surface); border-color: var(--line); color: var(--text); }
 .theme-toggle:hover { background: var(--soft); }
 .dashboard { max-width: 1800px; padding-top: 24px; }
-.map-panel { height: clamp(620px,76vh,900px); min-height: 0; border-radius: 22px; background: radial-gradient(ellipse at 50% 55%,#244638 0%,#102f27 46%,#0a211b 100%); }
+.map-panel { height: clamp(620px,76vh,900px); min-height: 0; border-radius: 22px; border-color: #293858; background: radial-gradient(ellipse at 50% 55%,#182b54 0%,#0b1533 48%,#040918 100%); }
 .atlas-toolbar { position: absolute; z-index: 4; inset: 22px 24px auto; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 .atlas-title, .atlas-actions { display: flex; align-items: center; gap: 12px; }
 .atlas-title { color: #d8dfc6; }

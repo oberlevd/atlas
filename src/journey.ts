@@ -51,7 +51,7 @@ export function createJourneyPlayer(host, { getTour, focusPoint, notify, escape,
 
   function render() {
     const city = cities[index];
-    const focusedAction = host.contains(document.activeElement) ? document.activeElement.dataset.journey : null;
+    const focusedAction = host.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.journey : null;
     const photo = imageSource(city.photos?.[0]?.src || tour.cover);
     const days = city.firstDay === city.lastDay ? `День ${city.firstDay}` : `Дни ${city.firstDay}–${city.lastDay}`;
     host.innerHTML = `

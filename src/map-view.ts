@@ -10,7 +10,7 @@ export function createMapView(panel, { onChange }) {
     document.documentElement.classList.toggle('map-expanded', next);
     if (next) {
       opener = document.activeElement;
-      background = [...document.querySelectorAll('.sidebar, .topbar, .dashboard > :not(.hero-grid)')]
+      background = [...document.querySelectorAll<HTMLElement>('.sidebar, .topbar, .dashboard > :not(.hero-grid)')]
         .map(element => ({ element, inert: element.inert }));
       background.forEach(({ element }) => { element.inert = true; });
     } else {

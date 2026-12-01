@@ -1,3 +1,24 @@
+export interface CountryRecord {
+  status?: 'visited' | 'wish' | 'planned';
+  who?: 'me' | 'her' | 'both';
+  memories?: Memory[];
+}
+interface Memory {
+  id: string; date: string; title: string; text: string; rating: number;
+  city: string; lat?: number; lng?: number; photos: { src: string; caption?: string }[];
+}
+export interface Tour {
+  id: string; title: string; status: string; priority: string; description: string;
+  startDate: string; endDate: string; currency: string; budget: number; cover?: string;
+  photos: Memory["photos"]; stops: ReturnType<typeof stop>[];
+  checklist: { id: string; title: string; assignee: string; done: boolean }[];
+}
+interface AtlasState {
+  version: number; demo: boolean; mood?: string; theme?: string;
+  profile: { me: string; her: string; since: string; meColor: string; herColor: string };
+  countries: Record<string, CountryRecord>; tours: Tour[]; activeTourId: string | null;
+}
+
 // Country label coordinates: Natural Earth, public domain (naturalearthdata.com).
 // ISO crosswalk and locale data: Unicode CLDR (unicode.org/cldr).
 // Each row contains ISO alpha-2, alpha-3, numeric code, latitude, longitude, and local names.
@@ -1587,7 +1608,7 @@ const photographs = {
   italy: { src: '/images/italy.webp', caption: 'Итальянские каникулы' },
 };
 
-function stop(id, day, cityId, date, title, description, options = {}) {
+function stop(id, day, cityId, date, title, description, options: { photo?: string; attractions?: [string, number, number][]; expenses?: [string, number, number?][]; visited?: boolean } = {}) {
   const { name, country, lat, lng } = citiesById.get(cityId);
   const { photo, attractions = [], expenses = [], visited = false } = options;
   return {
@@ -1598,7 +1619,7 @@ function stop(id, day, cityId, date, title, description, options = {}) {
   };
 }
 
-const turkeySchedule = [
+const turkeySchedule: [string, string, [string,number,number][], [string,number,number?][], string?][] = [
   ['Вечер у Босфора', 'Заселяемся в Каракёе. Оставляем чемоданы и идём к воде за первым чаем и симитом.',
     [['Галатский мост', 41.0206, 28.9733]], [['Перелёт', 46000], ['Жильё в Стамбуле', 42000], ['Такси и ужин', 4000]], 'istanbul'],
   ['Султанахмет', 'Приходим на площадь пораньше. После мечетей спускаемся в подземную цистерну, а обед оставляем на террасе.',
@@ -1711,7 +1732,7 @@ function makeItalyTour() {
   };
 }
 
-export function createEmptyState() {
+export function createEmptyState(): AtlasState {
   return {
     version: 1, demo: false,
     profile: { me: 'Алекс', her: 'Маша', since: '2023-05-21', meColor: '#77dbce', herColor: '#ff987c' },
@@ -1733,7 +1754,7 @@ export function createDemoState() {
     { status: 'planned', who: 'both', codes: ['TR', 'PT'] },
     { status: 'wish', who: 'both', codes: ['JP', 'IS', 'MA', 'NO', 'ID', 'NZ'] },
   ];
-  for (const { status, who, codes } of countryGroups) {
+  for (const { status, who, codes } of countryGroups as { status: CountryRecord["status"]; who: CountryRecord["who"]; codes: string[] }[]) {
     for (const code of codes) state.countries[code] = { status, who, memories: [] };
   }
 
@@ -1741,7 +1762,7 @@ export function createDemoState() {
     ['georgia-morning', 'tbilisi-ge', '2026-09-03', 'Первый чай в Тбилиси', 'Зашли погреться в крошечное кафе возле старого дворика. Хозяйка вынесла варенье из айвы и показала на карте, где смотреть закат.', 5, 'georgia'],
     ['italy-rome-sun', 'rome-it', '2025-04-18', 'Вечер у Тибра', 'Ноги устали после целого дня пешком. Купили один стаканчик джелато на двоих и дождались, пока над рекой зажгутся фонари.', 5, 'italy'],
   ];
-  for (const [id, cityId, date, title, text, rating, photo] of notes) {
+  for (const [id, cityId, date, title, text, rating, photo] of notes as [string, string, string, string, string, number, string][]) {
     const { name: city, country, lat, lng } = citiesById.get(cityId);
     state.countries[country].memories.push({ id, date, title, text, rating, city, lat, lng, photos: [{ ...photographs[photo] }] });
   }
