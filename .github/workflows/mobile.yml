@@ -24,10 +24,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,x86_64-linux-android
-      - uses: android-actions/setup-android@v3
       - name: Install Android NDK
         run: |
-          sdkmanager 'ndk;27.2.12479018' 'platforms;android-36'
+sdkmanager "ndk;27.2.12479018" "platforms;android-36"
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npx tauri android init --ci --skip-targets-install
