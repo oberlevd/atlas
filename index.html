@@ -4,19 +4,23 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f5f3ec" />
-    <script>
-      try {
-        document.documentElement.dataset.theme = localStorage.getItem('vmeste-theme') === 'light' ? 'light' : 'dark';
-      } catch {
-        document.documentElement.dataset.theme = 'dark';
-      }
-    </script>
+    <script src="/theme-init.js"></script>
     <meta name="description" content="Интерактивный глобус, маршруты и воспоминания о совместных путешествиях." />
     <link rel="icon" type="image/svg+xml" href="/mark.svg" />
+    <link rel="manifest" href="/atlas.webmanifest" />
+    <link rel="apple-touch-icon" href="/pwa-icons/180x180.png" />
     <title>Вместе — атлас на двоих</title>
   </head>
   <body>
     <div id="app"></div>
+    <dialog class="dialog" id="install-app-dialog" aria-labelledby="install-app-title">
+      <header class="dialog-header"><h2 id="install-app-title">Установить Атлас</h2></header>
+      <div class="dialog-body">
+        <p><strong>iPhone</strong> · Откройте Атлас в Safari, нажмите «Поделиться» и выберите «На экран Домой». Если есть переключатель «Открывать как веб-приложение», включите его.</p>
+        <p><strong>Android</strong> · Откройте Атлас в Chrome, в меню выберите «Установить приложение» или «Добавить на главный экран».</p>
+        <form method="dialog" class="dialog-actions"><button class="btn btn-primary">Понятно</button></form>
+      </div>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

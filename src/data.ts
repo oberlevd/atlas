@@ -13,7 +13,11 @@ export interface Tour {
   photos: Memory["photos"]; stops: ReturnType<typeof stop>[];
   checklist: { id: string; title: string; assignee: string; done: boolean }[];
 }
+export interface SavedPlace {
+  id: string; title: string; location: string; note: string; photo: string;
+}
 interface AtlasState {
+  savedPlaces?: SavedPlace[];
   version: number; demo: boolean; mood?: string; theme?: string;
   profile: { me: string; her: string; since: string; meColor: string; herColor: string };
   countries: Record<string, CountryRecord>; tours: Tour[]; activeTourId: string | null;
@@ -1735,7 +1739,7 @@ function makeItalyTour() {
 export function createEmptyState(): AtlasState {
   return {
     version: 1, demo: false,
-    profile: { me: 'Алекс', her: 'Маша', since: '2023-05-21', meColor: '#77dbce', herColor: '#ff987c' },
+    profile: { me: 'Я', her: 'Партнёр', since: '', meColor: '#77dbce', herColor: '#ff987c' },
     countries: {}, tours: [], activeTourId: null,
   };
 }
@@ -1744,6 +1748,7 @@ export function createDemoState() {
   const state = createEmptyState();
   const tour = makeTurkeyTour();
   state.demo = true;
+  state.profile = { ...state.profile, me: 'Алекс', her: 'Маша', since: '2023-05-21' };
   state.tours = [tour, makeGeorgiaTour(), makeItalyTour()];
   state.activeTourId = tour.id;
 

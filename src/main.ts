@@ -1,3 +1,6 @@
+import { enablePwa } from './pwa';
+import { shared } from './shared-atlas';
+import type { SavedPlace } from './data';
 import type { CountryRecord } from './data';
 import { enhanceFields, ratingField } from './fields';
 import { createAmbient, soundscapes } from './ambient';
@@ -8,7 +11,7 @@ import '@fontsource/cormorant-garamond/latin-500.css';
 import '@fontsource/cormorant-garamond/cyrillic-500-italic.css';
 import '@fontsource/cormorant-garamond/latin-500-italic.css';
 import './style.css';
-import { countryCatalog, getCountry, searchCities, searchPlaces, createDemoState, createEmptyState } from './data';
+import { countryCatalog, getCountry, searchCities, searchPlaces, createEmptyState } from './data';
 import { icon } from './icons';
 import { mountTrips } from './trips';
 import { createJourneyPlayer } from './journey';
@@ -48,7 +51,7 @@ try {
   request.onupgradeneeded = () => request.result.createObjectStore('atlas');
   database = await readRequest(request);
 } catch {}
-let state = createDemoState();
+let state = createEmptyState();
 try {
   const saved = database ? await readRequest(database.transaction('atlas').objectStore('atlas').get('state')) : JSON.parse(localStorage.getItem(ITEM) ?? 'null');
   if (saved) state = saved;
@@ -167,7 +170,7 @@ root.innerHTML = `
           <div class="recent-trips" id="recent-trips"></div>
         </section>
         <section class="wish-section" id="wish-section" aria-label="Страны мечты"></section>
-        <footer class="atlas-footer"><span>Вместе. <em>Где бы мы ни были.</em></span><a class="texture-credit" href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener noreferrer">Земля: Solar System Scope · CC BY 4.0</a><button class="text-btn" data-action="export">${icon('download', 15)} Сохранить наш атлас</button></footer>
+        <footer class="atlas-footer"><span>Вместе. <em>Где бы мы ни были.</em></span><a class="texture-credit" href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener noreferrer">Земля: Solar System Scope · CC BY 4.0</a><button type="button" class="text-btn install-app" data-install-app hidden>Установить на телефон</button><button class="text-btn" data-action="export">${icon('download', 15)} Сохранить наш атлас</button></footer>
       </main>
     </div>
   </div>
@@ -522,9 +525,255 @@ function editMemory(code, id) {
     }
   });
 }
+function cloudDialog() {
+  openDialog({ title: 'Общие атласы', body: '<div id="cloud-content" aria-live="polite">Подключаемся…</div>', onMount(content) {
+    const view = content.querySelector<HTMLElement>('#cloud-content');
+    let email = '';
+    let pendingEmail = '';
+    let inviteCode = '';
+    const button = (label: string) => `<button class="btn btn-primary" type="submit">${label}</button>`;
+    const field = (label: string, name: string, attributes = '') =>
+      `<label>${label}<input name="${name}" required ${attributes}></label>`;
+    const form = (action: string, fields: string, label: string) =>
+      `<form class="stack-form cloud-form" data-cloud="${action}">${fields}<div>${button(label)}</div></form>`;
+
+    async function paint() {
+      if (!view.isConnected) return;
+      if (!shared.configured) {
+        view.innerHTML = '<p class="dialog-intro">Для подключения нужен проект Supabase, настроенный для приложения.</p>' +
+          form('configure', field('URL проекта', 'url', 'type="url"') + field('Публичный ключ', 'key', 'autocomplete="off"'), 'Подключить');
+      } else if (!email) {
+        view.innerHTML = form('send', field('Электронная почта', 'email', `type="email" autocomplete="email" value="${escape(pendingEmail)}"`),
+          pendingEmail ? 'Отправить новый код' : 'Получить код') +
+          (pendingEmail ? form('verify', `<p class="dialog-intro">Письмо отправлено на ${escape(pendingEmail)}.</p>` +
+          field('Код из письма', 'token', 'inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}"'), 'Войти') : '');
+      } else {
+        const atlases = await shared.atlases();
+        if (!view.isConnected) return;
+        const active = atlases.find(item => item.id === shared.selected);
+        view.innerHTML = `<p class="dialog-intro">${escape(email)}</p>
+          ${form('choose', `<label>Атлас<select name="atlas">
+            <option value="">На этом устройстве</option>
+            ${atlases.map(atlas => `<option value="${escape(atlas.id)}" ${active?.id === atlas.id ? 'selected' : ''}>${escape(atlas.name)}</option>`).join('')}
+          </select></label>`, 'Открыть места')}
+          ${form('create', field('Название нового атласа', 'name', 'maxlength="80"'), 'Создать атлас')}
+          ${form('join', field('Код приглашения', 'token', 'maxlength="36"'), 'Принять приглашение')}
+          ${active ? form('invite', field(`Почта приглашённого · ${escape(active.name)}`, 'email', 'type="email"'), 'Создать приглашение') : ''}
+          ${inviteCode ? `<label class="cloud-code">Передайте этот код приглашённому<input readonly value="${escape(inviteCode)}"></label><p class="blank-note">Код действует 48 часов и привязан к указанной почте.</p>` : ''}
+          <form data-cloud="logout"><button type="submit" class="btn btn-secondary">Выйти</button></form>`;
+      }
+      view.insertAdjacentHTML('beforeend', '<p class="blank-note cloud-status" role="status"></p>');
+    }
+    const showError = (error: unknown) => {
+      if (!view.isConnected) return;
+      const status = view.querySelector('.cloud-status');
+      const message = 'Не удалось выполнить действие. ' + cloudError(error);
+      if (status) status.textContent = message;
+      else view.textContent = message;
+    };
+    void (async () => {
+      if (shared.configured) email = await shared.email();
+      await paint();
+    })().catch(showError);
+
+    view.addEventListener('submit', async event => {
+      event.preventDefault();
+      const target = event.target as HTMLFormElement;
+      const fields = new FormData(target);
+      const value = (key: string) => String(fields.get(key) ?? '').trim();
+      const controls = Array.from(view.querySelectorAll<HTMLButtonElement>('button'));
+      controls.forEach(control => { control.disabled = true; });
+      try {
+        switch (target.dataset.cloud) {
+          case 'configure': shared.configure(value('url'), value('key')); break;
+          case 'send': await shared.requestCode(value('email')); pendingEmail = value('email'); break;
+          case 'verify': await shared.verify(pendingEmail, value('token')); email = await shared.email(); break;
+          case 'choose': shared.select(value('atlas')); if (view.isConnected) savedPlacesDialog(); return;
+          case 'create': await shared.create(value('name')); inviteCode = ''; break;
+          case 'join': await shared.join(value('token')); inviteCode = ''; break;
+          case 'invite': inviteCode = await shared.invite(shared.selected, value('email')); break;
+          case 'logout': await shared.logout(); email = ''; pendingEmail = ''; inviteCode = ''; break;
+        }
+        await paint();
+      } catch (error) {
+        showError(error);
+      } finally {
+        controls.forEach(control => { control.disabled = false; });
+      }
+    });
+  } });
+}
+
+function cloudError(error: unknown) {
+  if (typeof error === 'object' && error && 'message' in error) {
+    const message = String(error.message);
+    if (message.includes('Only the atlas owner')) return 'Приглашения создаёт владелец атласа.';
+    if (message.includes('Invite invalid')) return 'Код истёк, уже использован или выписан на другую почту.';
+    return message;
+  }
+  return 'Проверьте подключение и повторите попытку.';
+}
+
+function savedPlacesDialog() {
+  const atlas = shared.selected;
+  let places = atlas ? [] : state.savedPlaces ?? [];
+  const cards = (items: SavedPlace[]) => items.length ? `<div class="saved-places-grid">${items.map(place => `
+      <article class="saved-place">
+        <img src="${safePhoto(place.photo)}" alt="" loading="lazy">
+        <div class="saved-place-copy">
+          <h3>${escape(place.title)}</h3>
+          ${place.location ? `<small>${escape(place.location)}</small>` : ''}
+          ${place.note ? `<p>${escape(place.note)}</p>` : ''}
+          <button type="button" class="text-btn" data-edit-saved-place="${escape(place.id)}">Изменить</button>
+        </div>
+      </article>`).join('')}</div>` : '<p class="blank-note">Пока здесь нет сохранённых мест.</p>';
+  openDialog({ title: 'Места для посещения' , wide: true, body: `
+    <div class="inline-heading"><p class="dialog-intro">Сохраните места, которые хотите увидеть.</p>
+    <button type="button" class="btn btn-primary" data-action="add-saved-place">${icon('plus', 16)} Добавить место</button></div>
+    <div class="dialog-actions left"><button type="button" class="btn btn-secondary" data-action="cloud">Общие атласы</button>
+    ${atlas ? '<button type="button" class="btn btn-secondary" data-refresh-places>Обновить</button>' : ''}</div>
+    <p class="blank-note" data-cloud-state role="status">${atlas ? 'Загрузка общего атласа…' : 'На этом устройстве'}</p>
+    <div data-place-cards>${atlas ? '' : cards(places)}</div>
+    <div class="dialog-actions left"><button type="button" class="btn btn-secondary" data-action="wish">Карта желаний</button></div>`,
+    onMount(content) {
+      const status = content.querySelector('[data-cloud-state]');
+      const list = content.querySelector('[data-place-cards]');
+      let rendering = '';
+      let loading = false;
+      let atlasName = 'Общий атлас';
+      async function refresh() {
+        if (!atlas || loading || !content.isConnected || !dialog.open) return;
+        loading = true;
+        try {
+          const next = await shared.places(atlas);
+          if (!content.isConnected || !dialog.open) return;
+          const signature = JSON.stringify(next);
+          if (signature !== rendering) {
+            places = next;
+            list.innerHTML = cards(places);
+            rendering = signature;
+          }
+          status.textContent = atlasName;
+        } catch (error) {
+          status.textContent = cloudError(error);
+        } finally { loading = false; }
+      }
+      if (atlas) {
+        void shared.atlases().then(items => {
+          atlasName = items.find(item => item.id === atlas)?.name ?? atlasName;
+          return refresh();
+        }).catch(error => { status.textContent = cloudError(error); });
+        const timer = window.setInterval(() => {
+          if (!content.isConnected || !dialog.open) window.clearInterval(timer);
+          else void refresh();
+        }, 8000);
+      }
+      content.addEventListener('click', event => {
+        const target = event.target as Element;
+        const button = target.closest<HTMLElement>('[data-edit-saved-place]');
+        if (button) editSavedPlace(places.find(place => place.id === button.dataset.editSavedPlace));
+        if (target.closest('[data-refresh-places]')) void refresh();
+      });
+    }
+  });
+}
+
+function editSavedPlace(existing?: SavedPlace) {
+  const atlas = shared.selected;
+  openDialog({ title: existing ? 'Изменить место' : 'Добавить место', body: `
+    <form class="stack-form">
+      <label>Название<input name="title" required maxlength="100" value="${escape(existing?.title ?? '')}"></label>
+      <label>Город или страна<input name="location" maxlength="100" value="${escape(existing?.location ?? '')}"></label>
+      <label>Заметка<textarea name="note" rows="3" maxlength="1000">${escape(existing?.note ?? '')}</textarea></label>
+      <label class="file-box">${icon('upload', 18)} ${existing ? 'Заменить фото' : 'Выбрать фото'}<input name="photo" type="file" accept="image/*" ${existing ? '' : 'required'}></label>
+      <img class="saved-place-preview" alt="Предпросмотр фото" ${existing ? `src="${safePhoto(existing.photo)}"` : 'hidden'}>
+      <p class="blank-note" role="status"></p>
+      <div class="dialog-actions">
+        ${existing ? '<button type="button" class="btn btn-quiet" data-remove-place>Удалить</button>' : ''}
+        <button type="button" class="btn btn-secondary" data-action="saved-places">Назад</button>
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+      </div>
+    </form>`, onMount(content) {
+      const form = content.querySelector('form');
+      const picker = form.querySelector<HTMLInputElement>('[type=file]');
+      const preview = form.querySelector('img');
+      const status = form.querySelector('[role=status]');
+      const submit = form.querySelector<HTMLButtonElement>('[type=submit]');
+      let photo = existing?.photo ?? '';
+      let reading = 0;
+      picker.addEventListener('change', async () => {
+        const request = ++reading;
+        const file = picker.files?.[0];
+        if (!file) return;
+        submit.disabled = true;
+        status.textContent = '';
+        try {
+          const image = await imageToData(file);
+          if (request !== reading) return;
+          photo = image;
+          preview.src = photo;
+          preview.hidden = false;
+        } catch {
+          if (request !== reading) return;
+          picker.value = '';
+          status.textContent = 'Не удалось открыть фото. Попробуйте JPG, PNG или WebP.';
+        } finally {
+          if (request === reading) submit.disabled = false;
+        }
+      });
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const fields = new FormData(form);
+        const title = String(fields.get('title')).trim();
+        if (!title || !photo || submit.disabled) {
+          status.textContent = 'Укажите название и добавьте фото.';
+          return;
+        }
+        const place = { id: existing?.id ?? crypto.randomUUID(), title, location: String(fields.get('location')).trim(), note: String(fields.get('note')).trim(), photo };
+        submit.disabled = true;
+        try {
+          if (atlas) await shared.save(atlas, place, Boolean(existing));
+          else update(data => {
+          const list = data.savedPlaces ?? [];
+          data.savedPlaces = existing ? list.map(item => item.id === existing.id ? place : item) : [place, ...list];
+        });
+          if (content.isConnected && dialog.open) savedPlacesDialog();
+          notify('Место сохранено');
+        } catch (error) {
+          status.textContent = cloudError(error);
+        } finally { submit.disabled = false; }
+      });
+      content.querySelector('[data-remove-place]')?.addEventListener('click', () => {
+        openDialog({ title: 'Удалить место?', body: `
+          <p class="dialog-intro">${escape(existing.title)}</p>
+          <div class="dialog-actions">
+            <button type="button" class="btn btn-secondary" data-action="saved-places">Отмена</button>
+            <button type="button" class="btn btn-quiet" data-confirm-remove-place>Удалить</button>
+          </div>`, onMount(confirm) {
+            confirm.querySelector<HTMLButtonElement>('[data-confirm-remove-place]').addEventListener('click', async event => {
+              const trigger = event.currentTarget as HTMLButtonElement;
+              trigger.disabled = true;
+              try {
+                if (atlas) await shared.remove(atlas, existing.id);
+                else update(data => { data.savedPlaces = data.savedPlaces.filter(item => item.id !== existing.id); });
+                if (confirm.isConnected && dialog.open) savedPlacesDialog();
+                notify('Место удалено');
+              } catch (error) {
+                notify(cloudError(error));
+                trigger.disabled = false;
+              }
+            });
+          }
+        });
+      });
+    }
+  });
+}
+
 function wishDialog() {
   const places = Object.entries(state.countries).filter(([, item]) => item.status === 'wish' || item.status === 'planned').map(([code, record]) => ({ ...getCountry(code), ...record })).filter(item => item.code);
   openDialog({ title: 'Карта желаний', body: `
+    <div class="dialog-actions left"><button type="button" class="btn btn-secondary" data-action="saved-places">Места для посещения</button></div>
     <p class="dialog-intro">Найдите страну и перетащите её в список желаний или нажмите кнопку добавления.</p>
     <div class="wish-drop" id="wish-drop">${icon('heart', 22)}<span>Перетащите страну сюда</span></div>
     <label class="dialog-search">${icon('search', 19)}<input type="search" placeholder="Найти страну" aria-label="Найти страну"></label><div class="place-results wish-search"></div>
@@ -627,9 +876,9 @@ function settingsDialog() {
     <div class="inline-heading"><div><h3>Атмосферный звук</h3><p>Фоновый эмбиент и звук отметки.</p></div><button type="button" class="btn btn-secondary" data-action="audio">${icon('music', 17)} ${ambient.playing ? 'Выключить' : 'Включить'}</button></div>
     <label class="sound-field">Звуковой фон<select id="soundscape">${Object.entries(soundscapes).map(([key, title]) => `<option value="${key}" ${key === ambient.preset ? 'selected' : ''}>${title}</option>`).join('')}</select></label>
     <div class="dialog-separator"></div>
-    <h3>Резервная копия</h3><p class="dialog-intro">Атлас хранится в этом браузере. Скачайте JSON, чтобы перенести страны, маршруты и загруженные фото на другое устройство.</p>
+    <h3>Резервная копия</h3><p class="dialog-intro">Атлас хранится на этом устройстве. Скачайте JSON, чтобы перенести страны, маршруты и загруженные фото на другое устройство.</p>
     <div class="dialog-actions left"><button type="button" class="btn btn-secondary" data-action="export">${icon('download', 17)} Скачать JSON</button><button type="button" class="btn btn-secondary" data-action="import">${icon('upload', 17)} Загрузить JSON</button></div>
-    ${state.demo ? `<div class="dialog-separator"></div><div class="inline-heading"><div><h3>Демо-данные</h3><p>Начните с чистого атласа.</p></div><button type="button" class="btn btn-quiet" data-action="clear-demo">Очистить демо</button></div>` : ''}`, onMount(content) {
+`, onMount(content) {
       content.querySelector<HTMLSelectElement>('#soundscape').addEventListener('change', event => {
         ambient.select((event.currentTarget as HTMLSelectElement).value);
       });
@@ -661,6 +910,10 @@ function validateBackup(data) {
   const coordinate = value => value == null || Number.isFinite(value);
   if (data?.version !== 1 || !Array.isArray(data.tours) || !data.countries || Array.isArray(data.countries) || typeof data.countries !== 'object') return false;
   if (!data.profile || !['me','her'].every(key => typeof data.profile[key] === 'string' && data.profile[key].trim()) || !isDate(data.profile.since) || !isColor(data.profile.meColor) || !isColor(data.profile.herColor)) return false;
+  if (data.savedPlaces !== undefined && (!Array.isArray(data.savedPlaces) || !data.savedPlaces.every(place =>
+    place && ['id', 'title', 'location', 'note', 'photo'].every(key => typeof place[key] === 'string') &&
+    place.id && place.title.trim() && safePhoto(place.photo)
+  ))) return false;
   const recordsValid = Object.entries(data.countries as Record<string, CountryRecord>).every(([code, item]) => {
     if (getCountry(code)?.code !== code || !item) return false;
     const hasMark = Object.hasOwn(labels, item.status) && Object.hasOwn(placeLabels, item.who);
@@ -698,27 +951,6 @@ root.querySelector<HTMLInputElement>('#backup-file').addEventListener('change', 
     });
   } catch { notify('Не удалось прочитать резервную копию атласа.'); }
 });
-function clearDemo() {
-  openDialog({ title: 'Очистить демо-данные?', body: `<p class="dialog-intro">Удалите примеры поездок и стран. Ваши добавления и параметры профиля сохранятся.</p><div class="dialog-actions"><button class="btn btn-secondary" data-action="settings">Назад</button><button type="button" class="btn btn-primary" id="clear-confirm">Очистить демо</button></div>`, onMount(content) {
-    content.querySelector('#clear-confirm').addEventListener('click', () => {
-      const demo = createDemoState();
-      const clean = createEmptyState();
-      const countries: Record<string, CountryRecord> = {};
-      for (const [code, record] of Object.entries(state.countries)) {
-        const initial = demo.countries[code];
-        if (!initial) { countries[code] = record; continue; }
-        const initialIds = new Set((initial.memories || []).map(memory => memory.id));
-        const memories = (record.memories || []).filter(memory => !initialIds.has(memory.id) || !initial.memories.some(original => original.id === memory.id && JSON.stringify(original) === JSON.stringify(memory)));
-        if (memories.length || (record.status && (record.status !== initial.status || record.who !== initial.who))) countries[code] = { ...record, memories };
-      }
-      const tours = state.tours.filter(tour => !demo.tours.some(initial => initial.id === tour.id && JSON.stringify(initial) === JSON.stringify(tour)));
-      const activeTourId = tours.find(tour => tour.id === state.activeTourId)?.id ?? null;
-      state = { ...clean, profile: state.profile, countries, tours, activeTourId, mood, theme };
-      filter = 'all'; globe?.reset(); save(); render(); closeDialog(); notify('Демо-данные очищены');
-    });
-  } });
-}
-
 async function toggleAudio() {
   try {
     await ambient.toggle();
@@ -787,7 +1019,7 @@ root.addEventListener('click', event => {
   if (data.action !== 'menu') root.classList.remove('menu-open');
   const actions = {
     atlas: () => { closeDialog(); window.scrollTo({ top: 0, behavior: 'instant' }); },
-    trips: () => trips.browse(), wish: wishDialog, memories: memoriesDialog, achievements: achievementsDialog, settings: settingsDialog,
+    trips: () => trips.browse(), wish: wishDialog, 'saved-places': savedPlacesDialog, cloud: cloudDialog, 'add-saved-place': () => editSavedPlace(), memories: memoriesDialog, achievements: achievementsDialog, settings: settingsDialog,
     search: () => searchDialog(), mark: () => searchDialog(true), 'new-trip': () => trips.edit(), 'close-dialog': closeDialog,
     'zoom-in': () => globe?.zoom(1), 'zoom-out': () => globe?.zoom(-1),
     'reset-globe': () => { foundCity = null; render(); globe?.reset(); },
@@ -802,7 +1034,7 @@ root.addEventListener('click', event => {
       journey.start();
     },
     'show-wishes': () => { filter = 'wish'; closeDialog(); render(); globe?.reset(); },
-    export: backup, import: () => root.querySelector<HTMLInputElement>('#backup-file').click(), 'clear-demo': clearDemo
+    export: backup, import: () => root.querySelector<HTMLInputElement>('#backup-file').click()
   };
   actions[data.action]?.();
 });
@@ -823,3 +1055,5 @@ import('./globe').then(({ createGlobe }) => {
   console.error(error);
   globeHost.innerHTML = '<p class="map-error">Глобус не загрузился. Попробуйте обновить страницу.</p>';
 });
+
+enablePwa();

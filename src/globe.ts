@@ -296,13 +296,17 @@ function starfield() {
   const positions = [];
   const colors = [];
   const count = 2400;
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  let seed = 3921;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
   for (let index = 0; index < count; index += 1) {
-    const y = 1 - (index + 0.5) / count * 2;
+    const y = random() * 2 - 1;
     const radius = Math.sqrt(1 - y * y);
-    const angle = goldenAngle * index;
+    const angle = random() * Math.PI * 2;
     positions.push(Math.cos(angle) * radius * 9, y * 9, Math.sin(angle) * radius * 9);
-    const brightness = 0.22 + ((index * 17) % 13) / 20;
+    const brightness = 0.12 + Math.pow(random(), 3) * 0.88;
     colors.push(brightness * 0.74, brightness * 0.85, brightness);
   }
   const geometry = new THREE.BufferGeometry();
