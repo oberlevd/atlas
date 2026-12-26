@@ -58,7 +58,7 @@ jobs:
         run: npx tauri ios build --ci --debug --target aarch64-sim
       - name: Archive simulator app
         run: |
-          app="$(find src-tauri/gen/apple -type d -name '*.app' -print -quit)"
+          app="$(find src-tauri/gen/apple "$HOME/Library/Developer/Xcode/DerivedData" -type d -path '*iphonesimulator/*.app' -print -quit)"
           test -n "$app"
           ditto -c -k --keepParent "$app" atlas-ios-simulator.zip
       - uses: actions/upload-artifact@v4
